@@ -16,6 +16,9 @@ export interface DeckDefinition {
 const DECKS_KEY = 'tcg_saved_decks_v1';
 const ACTIVE_DECK_KEY = 'tcg_active_deck_id_v1';
 
+export const MAX_NON_WHITE_COLORS = 2; // เปลี่ยนเป็น 1 ได้ถ้าอยากล็อกสีเดียว
+export const MAX_TRIGGER_CARDS = 2; // เพดานรวมการ์ด Trigger ทั้งเด็ค
+
 export function loadDecks(): DeckDefinition[] {
   try {
     const raw = localStorage.getItem(DECKS_KEY);
@@ -66,6 +69,33 @@ export function countCopies(ids: string[]): Record<string, number> {
 export function validateDeck(deck: DeckDefinition, catalog: CatalogCard[]): string[] {
   const errors: string[] = [];
   const byId = new Map(catalog.map((c) => [c.id, c]));
+  let triggerCount = 0;
+
+  const allDeckIds = [...deck.mainDeckIds, ...deck.commandDeckIds];
+  const usedColors = new Set<string>();
+
+  for (const id of allDeckIds) {
+    const card = byId.get(id);
+    if (!card) continue;
+    const normalizedColor = card.color?.trim();
+    if (normalizedColor && normalizedColor.toLowerCase() !== 'white') {
+      usedColors.add(normalizedColor);
+    }
+  }
+
+  for (const id of allDeckIds) {
+    const card = byId.get(id);
+    if (card?.isTrigger) triggerCount += 1;
+  }
+  if (triggerCount > MAX_TRIGGER_CARDS) {
+    errors.push(`ใส่การ์ด Trigger ได้รวมกันไม่เกิน ${MAX_TRIGGER_CARDS} ใบ (ตอนนี้ ${triggerCount} ใบ)`);
+  }
+
+  if (usedColors.size > MAX_NON_WHITE_COLORS) {
+    errors.push(
+      `ใส่การ์ดได้ไม่เกิน ${MAX_NON_WHITE_COLORS} สี (ไม่นับสีขาว White) — ตอนนี้มี ${usedColors.size} สี: ${[...usedColors].join(', ')}`
+    );
+  }
 
   if (deck.mainDeckIds.length !== REQUIRED_MAIN_DECK_SIZE) {
     errors.push(

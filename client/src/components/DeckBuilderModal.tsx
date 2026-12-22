@@ -13,6 +13,7 @@ import {
   validateDeck,
   type CatalogCard,
   type DeckDefinition,
+  MAX_TRIGGER_CARDS,
 } from '../lib/deckStorage';
 import { BADGE_STYLES, COLOR_STYLES } from './uiStyles';
 
@@ -72,6 +73,7 @@ export function DeckBuilderModal({
   const [showJsonBox, setShowJsonBox] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
+  
 
   useEffect(() => {
     if (!open) return;
@@ -124,9 +126,14 @@ export function DeckBuilderModal({
   const addCard = (card: CatalogCard) => {
     const max = card.count ?? 4;
     const current = getQtyInDeck(card);
+    const currentTriggerCount = [...draft.mainDeckIds, ...draft.commandDeckIds].filter(
+      (id) => byId.get(id)?.isTrigger
+    ).length;
+
     if (current >= max) return;
     if (card.type === 'Command' && draft.commandDeckIds.length >= REQUIRED_COMMAND_DECK_SIZE) return;
     if (card.type !== 'Command' && draft.mainDeckIds.length >= REQUIRED_MAIN_DECK_SIZE) return;
+    if (card.isTrigger && currentTriggerCount >= MAX_TRIGGER_CARDS) return;
 
     setInspectedCardId(card.id);
     setDraft((prev) =>
@@ -162,6 +169,11 @@ export function DeckBuilderModal({
     const mainPool = resolvedCatalog.filter((c) => c.type !== 'Command');
     const cmdPool = resolvedCatalog.filter((c) => c.type === 'Command');
 
+    // นับ Trigger ที่มีอยู่แล้วในทั้งสองกอง
+    let triggerCount = [...nextMain, ...nextCmd].filter(
+      (id) => byId.get(id)?.isTrigger
+    ).length;
+
     const fillBucket = (target: string[], pool: CatalogCard[], requiredSize: number) => {
       if (target.length > requiredSize) {
         target.splice(requiredSize);
@@ -173,11 +185,15 @@ export function DeckBuilderModal({
         let added = false;
         for (const card of pool) {
           if (target.length >= requiredSize) break;
+          // ถ้าใบนี้เป็น Trigger และครบโควตาแล้ว ให้ข้ามไปใบถัดไป
+          if (card.isTrigger && triggerCount >= MAX_TRIGGER_CARDS) continue;
+
           const max = card.count ?? 4;
           const cur = counts[card.id] ?? 0;
           if (cur < max) {
             target.push(card.id);
             counts[card.id] = cur + 1;
+            if (card.isTrigger) triggerCount += 1; // อัปเดตยอด Trigger
             added = true;
           }
         }
@@ -319,11 +335,10 @@ export function DeckBuilderModal({
                   key={t}
                   type="button"
                   onClick={() => setFilterType(t)}
-                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium ${
-                    filterType === t
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
+                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium ${filterType === t
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
                 >
                   {t === 'ALL' ? 'ทั้งหมด' : t}
                 </button>
@@ -351,9 +366,8 @@ export function DeckBuilderModal({
                   <div
                     key={card.id}
                     onClick={() => setInspectedCardId(card.id)}
-                    className={`flex cursor-pointer flex-col justify-between rounded-xl border p-2.5 transition ${
-                      COLOR_STYLES[card.color]
-                    } bg-slate-950/90 ${isSelected ? 'ring-2 ring-cyan-400' : 'hover:border-slate-500'}`}
+                    className={`flex cursor-pointer flex-col justify-between rounded-xl border p-2.5 transition ${COLOR_STYLES[card.color]
+                      } bg-slate-950/90 ${isSelected ? 'ring-2 ring-cyan-400' : 'hover:border-slate-500'}`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1 text-[10px]">
@@ -465,11 +479,10 @@ export function DeckBuilderModal({
 
             <div className="flex flex-wrap gap-2 text-xs">
               <span
-                className={`rounded px-2.5 py-1 ${
-                  draft.mainDeckIds.length === REQUIRED_MAIN_DECK_SIZE
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-indigo-500/20 text-indigo-300'
-                }`}
+                className={`rounded px-2.5 py-1 ${draft.mainDeckIds.length === REQUIRED_MAIN_DECK_SIZE
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-indigo-500/20 text-indigo-300'
+                  }`}
               >
                 Main Deck:{' '}
                 <strong>
@@ -477,11 +490,10 @@ export function DeckBuilderModal({
                 </strong>
               </span>
               <span
-                className={`rounded px-2.5 py-1 ${
-                  draft.commandDeckIds.length === REQUIRED_COMMAND_DECK_SIZE
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-amber-500/20 text-amber-300'
-                }`}
+                className={`rounded px-2.5 py-1 ${draft.commandDeckIds.length === REQUIRED_COMMAND_DECK_SIZE
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-amber-500/20 text-amber-300'
+                  }`}
               >
                 Command Deck:{' '}
                 <strong>
