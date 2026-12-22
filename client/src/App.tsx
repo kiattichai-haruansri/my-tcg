@@ -29,6 +29,7 @@ export default function App() {
   const [roomMode, setRoomMode] = useState<RoomMode>('normal');
   const [showTutorial, setShowTutorial] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [selectedMulliganIds, setSelectedMulliganIds] = useState<string[]>([]);
 
   const STORAGE_KEY = 'tcg_room_session';
 
@@ -84,6 +85,12 @@ export default function App() {
     setSelectedToDiscard([]);
     setConfirmSkillCard(null);
   }, [state?.turnNumber, state?.activePlayerId]);
+
+  useEffect(() => {
+    if (state?.setupPhase !== 'MULLIGAN') {
+      setSelectedMulliganIds([]);
+    }
+  }, [state?.setupPhase]);
 
   const tutorial = useTutorialRunner(
     showTutorial && roomMode === 'tutorial' && Boolean(session),
@@ -144,6 +151,7 @@ export default function App() {
     setReplacingCmdSlot(null);
     setViewingPile(null);
     setShowLog(false);
+    setSelectedMulliganIds([]);
 
     if (currentSession) {
       try {
@@ -165,7 +173,26 @@ export default function App() {
   const isMyTurn = state.activePlayerId === myId;
   const excessHand = Math.max(0, myPlayer.hand.length - myPlayer.maxHandSize);
   const mustDiscard = state.phase === 'END' && excessHand > 0;
+  const isMulliganPhase = state.setupPhase === 'MULLIGAN';
+  const myMulliganDone = Boolean(state.mulliganDone?.[myId]);
+  const needMulligan = isMulliganPhase && !myMulliganDone;
+  const isSetupBlocked = Boolean(state.setupPhase) && state.setupPhase !== 'DONE';
   const highlightNextPhase = Boolean(tutorial.step?.highlight?.nextPhaseBtn);
+
+  const handleToggleMulligan = (instanceId: string) => {
+    setSelectedMulliganIds((prev) =>
+      prev.includes(instanceId)
+        ? prev.filter((id) => id !== instanceId)
+        : [...prev, instanceId]
+    );
+  };
+
+  const handleConfirmMulligan = async (instanceIds: string[]) => {
+    const ok = await runAction('/mulligan', { instanceIds });
+    if (ok) {
+      setSelectedMulliganIds([]);
+    }
+  };
 
   const handleReset = async () => {
     await runAction('/game/reset');
@@ -174,9 +201,15 @@ export default function App() {
     setConfirmSkillCard(null);
     setReplacingCmdSlot(null);
     setViewingPile(null);
+    setSelectedMulliganIds([]);
   };
 
   const handleCardClick = (card: CardInstance) => {
+    if (needMulligan) {
+      handleToggleMulligan(card.instanceId);
+      return;
+    }
+    if (isSetupBlocked) return;
     if (state.phase !== 'MAIN' || !isMyTurn) return;
     if (card.card.type === 'Skill') {
       if (!tutorial.canPerform('PLAY_SKILL')) return;
@@ -211,6 +244,7 @@ export default function App() {
   };
 
   const handleFieldAction = async (path: string, payload?: Record<string, unknown>) => {
+    if (isSetupBlocked) return;
     if (path === '/unit/attack') {
       if (!tutorial.canPerform('ATTACK_UNIT')) return;
       const ok = await runAction(path, payload);
@@ -235,6 +269,11 @@ export default function App() {
             <span className="rounded bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">
               Turn {state.turnNumber} • {state.activePlayerId} • {state.phase} Phase
             </span>
+            {isMulliganPhase && (
+              <span className="rounded bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
+                MULLIGAN
+              </span>
+            )}
             {roomMode === 'tutorial' && (
               <span className="rounded bg-cyan-500/20 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
                 Tutorial Mode
@@ -258,7 +297,12 @@ export default function App() {
               {showLog ? 'ซ่อน Log' : `Log (${state.logs.length})`}
             </button>
             <button
-              disabled={!isMyTurn || (mustDiscard && isMyTurn) || Boolean(state.winnerId)}
+              disabled={
+                !isMyTurn ||
+                (mustDiscard && isMyTurn) ||
+                Boolean(state.winnerId) ||
+                isSetupBlocked
+              }
               onClick={async () => {
                 const isEndingTurn = state.phase === 'END';
                 if (isEndingTurn && !tutorial.canPerform('END_TURN')) return;
@@ -270,11 +314,13 @@ export default function App() {
                 : ''
                 }`}
             >
-              {mustDiscard && isMyTurn
-                ? `ต้องทิ้งอีก ${excessHand} ใบ`
-                : state.phase === 'END'
-                  ? 'จบเทิร์น'
-                  : 'Next Phase →'}
+              {isMulliganPhase
+                ? 'รอ Mulligan'
+                : mustDiscard && isMyTurn
+                  ? `ต้องทิ้งอีก ${excessHand} ใบ`
+                  : state.phase === 'END'
+                    ? 'จบเทิร์น'
+                    : 'Next Phase →'}
             </button>
             <button
               onClick={handleReset}
@@ -290,6 +336,89 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {state.setupPhase === 'WAITING_P2' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+            <div className="rounded-xl border border-slate-700 bg-slate-900 p-6 text-center text-white">
+              <p className="text-lg font-bold">รอผู้เล่นคนที่ 2 เข้าห้อง...</p>
+              <p className="mt-2 text-sm text-slate-400">รหัสห้อง: {session.roomId}</p>
+            </div>
+          </div>
+        )}
+
+        {state.setupPhase === 'CHOOSE_ORDER' && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
+            <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-6 text-center text-white">
+              {state.coinWinnerId === myId ? (
+                <>
+                  <p className="text-lg font-bold text-amber-400">คุณชนะการสุ่มเหรียญ!</p>
+                  <p className="mt-1 text-sm text-slate-300">เลือกลำดับการเล่น</p>
+                  <div className="mt-4 flex gap-3">
+                    <button
+                      onClick={() => void runAction('/setup/choose-order', { choice: 'FIRST' })}
+                      className="flex-1 cursor-pointer rounded-lg bg-indigo-600 py-2.5 text-sm font-bold hover:bg-indigo-500"
+                    >
+                      เริ่มก่อน (First)
+                    </button>
+                    <button
+                      onClick={() => void runAction('/setup/choose-order', { choice: 'SECOND' })}
+                      className="flex-1 cursor-pointer rounded-lg bg-emerald-600 py-2.5 text-sm font-bold hover:bg-emerald-500"
+                    >
+                      เริ่มหลัง (Second)
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-lg font-bold">
+                    {state.coinWinnerId} ชนะการสุ่มเหรียญ
+                  </p>
+                  <p className="mt-2 text-sm text-slate-400">
+                    กำลังรออีกฝั่งเลือกว่าจะเริ่มก่อนหรือเริ่มหลัง...
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isMulliganPhase && (
+          <div className="rounded-xl border border-amber-500/60 bg-amber-950/40 px-4 py-3 text-center">
+            {!myMulliganDone ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-left">
+                  <p className="text-sm font-bold text-amber-300">
+                    เฟสเปลี่ยนมือเริ่มต้น (Mulligan) •{' '}
+                    {state.firstPlayerId === myId ? 'คุณเริ่มก่อน (First)' : 'คุณเริ่มหลัง (Second)'}
+                  </p>
+                  <p className="text-xs text-slate-300">
+                    คลิกการ์ดบนมือที่ต้องการเปลี่ยน (เลือกไว้ {selectedMulliganIds.length} ใบ)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void handleConfirmMulligan([])}
+                    className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                  >
+                    เก็บมือเดิม
+                  </button>
+                  <button
+                    disabled={selectedMulliganIds.length === 0}
+                    onClick={() => void handleConfirmMulligan(selectedMulliganIds)}
+                    className="cursor-pointer rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                  >
+                    เปลี่ยนใบที่เลือก ({selectedMulliganIds.length})
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm font-semibold text-slate-300">
+                ยืนยันมือเริ่มต้นแล้ว — กำลังรอ {oppId} เปลี่ยนมือ...
+              </p>
+            )}
+          </div>
+        )}
+
         {state.logs.length > 0 && (
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-300">
             <span className="mr-2 font-semibold text-cyan-400">ล่าสุด:</span>
@@ -305,7 +434,7 @@ export default function App() {
             selectedCardToPlay={null}
             onAction={handleFieldAction}
             onSelectSlot={async () => { }}
-            onOpenReplaceCmd={() => { }}
+            onOpenReplaceCmd={async () => { }}
             onViewPile={setViewingPile}
           />
           <FieldZone
@@ -316,6 +445,7 @@ export default function App() {
             selectedCardToPlay={selectedCardToPlay}
             onAction={handleFieldAction}
             onSelectSlot={async (slotIndex) => {
+              if (isSetupBlocked) return;
               if (!selectedCardToPlay) return;
               if (!tutorial.canPerform('PLAY_CHAR')) return;
               const ok = await runAction('/game/play', {
@@ -326,6 +456,7 @@ export default function App() {
               if (ok) tutorial.completeAction('PLAY_CHAR');
             }}
             onOpenReplaceCmd={(slotIndex) => {
+              if (isSetupBlocked) return;
               if (!tutorial.canPerform('REPLACE_CMD')) return;
               setReplacingCmdSlot(slotIndex);
             }}
@@ -335,14 +466,18 @@ export default function App() {
           />
           <HandZone
             player={myPlayer}
-            isMyTurn={isMyTurn}
-            isMainPhase={state.phase === 'MAIN'}
-            mustDiscard={mustDiscard}
-            excessHand={excessHand}
-            selectedToDiscard={selectedToDiscard}
+            isMyTurn={isMyTurn || needMulligan}
+            isMainPhase={state.phase === 'MAIN' || needMulligan}
+            mustDiscard={mustDiscard || needMulligan}
+            excessHand={needMulligan ? myPlayer.hand.length : excessHand}
+            selectedToDiscard={needMulligan ? selectedMulliganIds : selectedToDiscard}
             selectedCardToPlay={selectedCardToPlay}
-            onToggleDiscard={handleToggleDiscard}
-            onConfirmDiscard={handleConfirmDiscard}
+            onToggleDiscard={needMulligan ? handleToggleMulligan : handleToggleDiscard}
+            onConfirmDiscard={
+              needMulligan
+                ? () => handleConfirmMulligan(selectedMulliganIds)
+                : handleConfirmDiscard
+            }
             onCardClick={handleCardClick}
             highlightCardId={tutorial.step?.highlight?.handCardId}
           />
@@ -360,11 +495,13 @@ export default function App() {
         onCloseReplaceCmd={() => setReplacingCmdSlot(null)}
         onCloseConfirmSkill={() => setConfirmSkillCard(null)}
         onConfirmSkillPlay={async (instanceId) => {
+          if (isSetupBlocked) return;
           if (!tutorial.canPerform('PLAY_SKILL')) return;
           const ok = await runAction('/game/play', { instanceId });
           if (ok) tutorial.completeAction('PLAY_SKILL');
         }}
         onReplaceCommand={async (slotIndex, discardInstanceId) => {
+          if (isSetupBlocked) return;
           if (!tutorial.canPerform('REPLACE_CMD')) return;
           const ok = await runAction('/unit/replace-command', { slotIndex, discardInstanceId });
           if (ok) tutorial.completeAction('REPLACE_CMD');

@@ -89,3 +89,29 @@ export async function leaveRoom(session: RoomSession): Promise<void> {
     body: JSON.stringify({ token: session.token }),
   });
 }
+
+export async function chooseTurnOrder(
+  roomId: string,
+  token: string,
+  choice: 'FIRST' | 'SECOND'
+) {
+  const res = await fetch(`/rooms/${roomId}/setup/choose-order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, choice }),
+  });
+  return res.json();
+}
+
+export async function submitMulligan(
+  roomId: string,
+  token: string,
+  instanceIds: string[]
+) {
+  const res = await fetch(`/rooms/${roomId}/mulligan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, instanceIds }),
+  });
+  return res.json();
+}

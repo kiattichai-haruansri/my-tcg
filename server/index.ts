@@ -15,6 +15,8 @@ import {
     replaceCommand,
     resolvePendingAction,
     toggleRest,
+    resolveMulligan,
+    startMulligan,
 } from './engine';
 
 type PlayerId = 'P1' | 'P2';
@@ -28,6 +30,8 @@ interface DeckInput {
 }
 
 type CatalogCard = BaseCard & { count?: number };
+
+const INITIAL_HAND_SIZE = 5;
 
 const catalogById = new Map<string, CatalogCard>(
     (allCards as CatalogCard[]).map((c) => [c.id, c])
@@ -88,7 +92,7 @@ function applyDeckToPlayer(
     if (customMain) {
         player.mainDeck = shuffleFn(customMain);
         player.hand = [];
-        for (let i = 0; i < Math.min(4, player.mainDeck.length); i++) {
+        for (let i = 0; i < Math.min(INITIAL_HAND_SIZE, player.mainDeck.length); i++) {
             const drawn = player.mainDeck.shift();
             if (drawn) player.hand.push(drawn);
         }
@@ -171,6 +175,18 @@ function getAuthorizedRoom(roomId: string, token?: string) {
     if (room.tokens.P2 === token) viewerId = 'P2';
     if (!viewerId) return null;
     return { room, viewerId };
+}
+
+function ensureSetupCompleted(room: Room, set: { status?: number | string }): { error: string } | null {
+    const phase = room.state.setupPhase;
+    if (room.mode !== 'normal' || !phase || phase === 'DONE') {
+        return null;
+    }
+    set.status = 409;
+    if (phase === 'WAITING_P2') return { error: 'รอผู้เล่นคนที่ 2 เข้าห้องก่อน' };
+    if (phase === 'CHOOSE_ORDER') return { error: 'ต้องเลือกคนเริ่มก่อน/หลังให้เสร็จก่อน' };
+    if (phase === 'MULLIGAN') return { error: 'ต้องเปลี่ยนมือเริ่มต้น (Mulligan) ให้เสร็จก่อน' };
+    return { error: 'ยังไม่จบขั้นตอนเตรียมเกม' };
 }
 
 function takeCardById(pool: CardInstance[], cardId: string): CardInstance | undefined {
@@ -256,6 +272,7 @@ function applyTutorialPreset(state: GameState) {
 
     state.phase = 'MAIN';
     state.activePlayerId = 'P1';
+    state.setupPhase = 'DONE';
     state.logs.push('Tutorial: ล็อกมือ P1 (CHAR_01, SKL_02, CMD_01, CHAR_02) และเป้า P2 (CHAR_04) แล้ว');
 }
 
@@ -323,6 +340,20 @@ function scheduleTutorialP2(room: Room) {
     }, 650);
 }
 
+function setTurnOrderChoice(room: Room, chooserId: PlayerId, choice: 'FIRST' | 'SECOND') {
+    const otherId: PlayerId = chooserId === 'P1' ? 'P2' : 'P1';
+    const firstPlayerId: PlayerId = choice === 'FIRST' ? chooserId : otherId;
+
+    room.state.firstPlayerId = firstPlayerId;
+    room.state.activePlayerId = firstPlayerId;
+    room.state.setupPhase = 'MULLIGAN';
+    room.state.logs.push(
+        `${chooserId} เลือก${choice === 'FIRST' ? 'เริ่มก่อน (First)' : 'เริ่มหลัง (Second)'} → ${firstPlayerId} เริ่ม Turn 1`
+    );
+
+    startMulligan(room.state, INITIAL_HAND_SIZE);
+}
+
 const app = new Elysia()
     .use(cors())
     // สร้างห้องใหม่ (คนสร้างได้นั่ง P1, รองรับ mode: 'tutorial' และ deck)
@@ -335,9 +366,14 @@ const app = new Elysia()
 
         if (mode === 'tutorial') {
             applyTutorialPreset(state);
-        } else if (payload?.deck && state.players.P1) {
-            applyDeckToPlayer(state.players.P1, payload.deck, catalogById, shuffleArray);
-            state.logs.push(`P1 ใช้เด็ค: ${payload.deck.name ?? 'Custom Deck'}`);
+        } else {
+            state.setupPhase = 'WAITING_P2';
+            state.coinWinnerId = undefined;
+            state.firstPlayerId = undefined;
+            if (payload?.deck && state.players.P1) {
+                applyDeckToPlayer(state.players.P1, payload.deck, catalogById, shuffleArray);
+                state.logs.push(`P1 ใช้เด็ค: ${payload.deck.name ?? 'Custom Deck'}`);
+            }
         }
 
         const room: Room = {
@@ -370,10 +406,16 @@ const app = new Elysia()
         }
 
         const payload = body as { deck?: DeckInput } | undefined;
-        if (room.mode === 'normal' && payload?.deck && room.state.players.P2) {
-            applyDeckToPlayer(room.state.players.P2, payload.deck, catalogById, shuffleArray);
-            room.decks.P2 = payload.deck;
-            room.state.logs.push(`P2 ใช้เด็ค: ${payload.deck.name ?? 'Custom Deck'}`);
+        if (room.mode === 'normal') {
+            if (payload?.deck && room.state.players.P2) {
+                applyDeckToPlayer(room.state.players.P2, payload.deck, catalogById, shuffleArray);
+                room.decks.P2 = payload.deck;
+                room.state.logs.push(`P2 ใช้เด็ค: ${payload.deck.name ?? 'Custom Deck'}`);
+            }
+            const coinWinnerId: PlayerId = Math.random() < 0.5 ? 'P1' : 'P2';
+            room.state.coinWinnerId = coinWinnerId;
+            room.state.setupPhase = 'CHOOSE_ORDER';
+            room.state.logs.push(`สุ่มเหรียญเสร็จ: ${coinWinnerId} ได้สิทธิ์เลือกเริ่มก่อน/หลัง`);
         }
 
         const token = makeToken();
@@ -386,6 +428,58 @@ const app = new Elysia()
             token,
             state: sanitizeStateForViewer(room.state, 'P2'),
         };
+    })
+    // เลือกเริ่มก่อน/หลัง หลังชนะสุ่มเหรียญ
+    .post('/rooms/:roomId/setup/choose-order', ({ params, body, set }) => {
+        const { token, choice } = body as {
+            token: string;
+            choice: 'FIRST' | 'SECOND';
+        };
+        const auth = getAuthorizedRoom(params.roomId, token);
+        if (!auth) {
+            set.status = 401;
+            return { error: 'Unauthorized' };
+        }
+        if (auth.room.mode !== 'normal' || auth.room.state.setupPhase !== 'CHOOSE_ORDER') {
+            set.status = 409;
+            return { error: 'ไม่อยู่ในขั้นตอนเลือกคนเริ่มก่อน/หลัง' };
+        }
+        if (auth.room.state.coinWinnerId !== auth.viewerId) {
+            set.status = 403;
+            return { error: 'ไม่ใช่ผู้มีสิทธิ์เลือกคนเริ่มก่อน/หลัง' };
+        }
+        if (choice !== 'FIRST' && choice !== 'SECOND') {
+            set.status = 400;
+            return { error: 'ตัวเลือกต้องเป็น FIRST หรือ SECOND' };
+        }
+
+        setTurnOrderChoice(auth.room, auth.viewerId, choice);
+        broadcastRoom(auth.room);
+        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
+    })
+    // เปลี่ยนมือเริ่มต้น (Mulligan)
+    .post('/rooms/:roomId/mulligan', ({ params, body, set }) => {
+        const { token, instanceIds } = body as {
+            token: string;
+            instanceIds?: string[];
+        };
+        const auth = getAuthorizedRoom(params.roomId, token);
+        if (!auth) {
+            set.status = 401;
+            return { error: 'Unauthorized' };
+        }
+        if (auth.room.mode !== 'normal' || auth.room.state.setupPhase !== 'MULLIGAN') {
+            set.status = 409;
+            return { error: 'ไม่ได้อยู่ในเฟส Mulligan' };
+        }
+        if (auth.room.state.mulliganDone?.[auth.viewerId]) {
+            set.status = 409;
+            return { error: 'ยืนยันมือเริ่มต้นไปแล้ว' };
+        }
+
+        resolveMulligan(auth.room.state, auth.viewerId, instanceIds ?? [], INITIAL_HAND_SIZE);
+        broadcastRoom(auth.room);
+        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
     // ดึง state ปัจจุบันตามสิทธิ์
     .get('/rooms/:roomId/state', ({ params, query, set }) => {
@@ -414,6 +508,14 @@ const app = new Elysia()
             if (auth.room.decks.P2 && nextState.players.P2) {
                 applyDeckToPlayer(nextState.players.P2, auth.room.decks.P2, catalogById, shuffleArray);
             }
+            if (auth.room.tokens.P2) {
+                const coinWinnerId: PlayerId = Math.random() < 0.5 ? 'P1' : 'P2';
+                nextState.coinWinnerId = coinWinnerId;
+                nextState.setupPhase = 'CHOOSE_ORDER';
+                nextState.logs.push(`รีเซ็ตเกม: สุ่มเหรียญให้ ${coinWinnerId} เลือกเริ่มก่อน/หลัง`);
+            } else {
+                nextState.setupPhase = 'WAITING_P2';
+            }
         }
         auth.room.state = nextState;
         broadcastRoom(auth.room);
@@ -431,6 +533,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.activePlayerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่เทิร์นของคุณ' };
@@ -447,6 +551,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.activePlayerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่เทิร์นของคุณ' };
@@ -462,6 +568,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.activePlayerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่เทิร์นของคุณ' };
@@ -478,6 +586,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         toggleRest(auth.room.state, auth.viewerId, slotIndex);
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
@@ -493,6 +603,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.activePlayerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่เทิร์นของคุณ' };
@@ -508,6 +620,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         discardUnit(auth.room.state, auth.viewerId, slotIndex);
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
@@ -519,6 +633,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.activePlayerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่เทิร์นของคุณ' };
@@ -535,6 +651,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.activePlayerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่เทิร์นของคุณ' };
@@ -550,6 +668,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         discardFromHand(auth.room.state, auth.viewerId, instanceId);
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
@@ -561,6 +681,8 @@ const app = new Elysia()
             set.status = 401;
             return { error: 'Unauthorized' };
         }
+        const setupBlock = ensureSetupCompleted(auth.room, set);
+        if (setupBlock) return setupBlock;
         if (auth.room.state.pendingAction?.playerId !== auth.viewerId) {
             set.status = 403;
             return { error: 'ไม่ใช่ผู้ที่ต้องตัดสินใจตอนนี้' };

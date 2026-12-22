@@ -115,6 +115,58 @@ export function drawCard(state: GameState, playerId: string, count = 1) {
     }
 }
 
+export function startMulligan(state: GameState, handSize = 4) {
+  state.mulliganDone = { P1: false, P2: false };
+  state.phase = 'MULLIGAN' as any; // หรือเก็บแยกใน state.mulliganPhase = true
+  state.logs.push('เริ่มเฟสเปลี่ยนมือเริ่มต้น (Mulligan)');
+}
+
+export function resolveMulligan(
+  state: GameState,
+  playerId: 'P1' | 'P2',
+  discardInstanceIds: string[],
+  handSize = 4
+) {
+  const player = state.players[playerId];
+  if (!player) return;
+
+  const uniqueIds = new Set(discardInstanceIds);
+  const kept: CardInstance[] = [];
+  const returned: CardInstance[] = [];
+
+  for (const card of player.hand) {
+    if (uniqueIds.has(card.instanceId)) returned.push(card);
+    else kept.push(card);
+  }
+
+  if (returned.length > 0) {
+    player.mainDeck.push(...returned);
+    // สับกองใหม่
+    for (let i = player.mainDeck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [player.mainDeck[i], player.mainDeck[j]] = [player.mainDeck[j]!, player.mainDeck[i]!];
+    }
+  }
+
+  const needDraw = Math.max(0, handSize - kept.length);
+  const drawn: CardInstance[] = [];
+  for (let i = 0; i < needDraw; i++) {
+    const next = player.mainDeck.pop(); // ใช้ด้านเดียวกับ drawCard ใน engine.ts
+    if (next) drawn.push(next);
+  }
+
+  player.hand = [...kept, ...drawn];
+  state.mulliganDone = { ...(state.mulliganDone ?? {}), [playerId]: true };
+  state.logs.push(`${playerId} เปลี่ยนมือ ${returned.length} ใบ`);
+
+  if (state.mulliganDone.P1 && state.mulliganDone.P2 && state.firstPlayerId) {
+    state.setupPhase = 'DONE';
+    state.phase = 'MAIN';
+    state.activePlayerId = state.firstPlayerId;
+    state.logs.push('จบเฟส Mulligan — เข้าสู่ Turn 1 (P1 MAIN)');
+  }
+}
+
 function popTopCommand(state: GameState, player: PlayerState): CardInstance | null {
     if (player.commandDeck.length === 0) {
         if (player.commandDiscard.length === 0) {
