@@ -1,0 +1,266 @@
+[
+  {
+    "id": "CMD_01",
+    "name": "Command 1pt (Vanilla)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 1,
+    "count": 3,
+    "text": "ไม่มีความสามารถ"
+  },
+  {
+    "id": "CMD_02",
+    "name": "Command 2pt (Vanilla)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 2,
+    "count": 3,
+    "text": "ไม่มีความสามารถ"
+  },
+  {
+    "id": "CMD_03",
+    "name": "Command 3pt (Rest Drop)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 3,
+    "count": 3,
+    "text": "เมื่อยูนิตเข้าสู่สถานะ Rest นำการ์ดใบนี้ลงดรอป นำคอมมานด์จากท็อปกองมาลง"
+  },
+  {
+    "id": "CMD_04",
+    "name": "Command 1pt (Draw 2)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 1,
+    "count": 2,
+    "text": "เมื่อลง จั่ว 2"
+  },
+  {
+    "id": "CMD_05",
+    "name": "Command 2pt (Draw 1)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 2,
+    "count": 2,
+    "text": "เมื่อลง จั่ว 1"
+  },
+  {
+    "id": "CMD_06",
+    "name": "Command 2pt (Salvage 1pt)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 2,
+    "count": 2,
+    "text": "เมื่อการ์ดใบนี้ถูกส่งลงดรอป สามารถนำ Command จากดรอปไม่เกิน 1 แต้มมาลง"
+  },
+  {
+    "id": "CMD_07",
+    "name": "Command 3pt (Self-Destruct)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 3,
+    "count": 2,
+    "text": "เมื่อการ์ดใบนี้ถูกส่งลงดรอป นำ Character ลงสุสานไปด้วย"
+  },
+  {
+    "id": "CMD_08",
+    "name": "Command 2pt (Scry Top)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 2,
+    "count": 3,
+    "text": "เทิร์นละครั้งของเรา สามารถดูท็อปกองได้"
+  },
+  {
+    "id": "CMD_09",
+    "name": "Command 1pt (Cycle Cmd)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 1,
+    "count": 2,
+    "text": "เทิร์นละครั้งของเรา สามารถเลือก Command ของเราหนึ่งใบบนสนามนำลงดรอป จากนั้นสามารถนำท็อปกองมาลงได้"
+  },
+  {
+    "id": "CMD_10",
+    "name": "Command 3pt (Snipe Cmd)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 3,
+    "count": 2,
+    "text": "เทิร์นละครั้งของเรา สั่งใช้ สามารถ Rest Character ที่เป็นเจ้าของ Command นี้ จากนั้นนำ Command ของฝั่งตรงข้าม 1 ใบลงดรอป"
+  },
+  {
+    "id": "CMD_11",
+    "name": "Command 1pt (Aegis)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 1,
+    "count": 2,
+    "text": "พาสซีฟ Character เป็นเจ้าของ Command นี้ จะชนะทางทุกธาตุในการป้องกัน"
+  },
+  {
+    "id": "CMD_12",
+    "name": "Command 2pt (Guard Stand)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 2,
+    "count": 2,
+    "text": "เทิร์นละครั้ง เมื่อป้องกัน เมื่อ Character เป็นเจ้าของ Command นี้ เข้าสู่สถานะ Rest สามารถเลือกทิ้งการ์ดบนมือ 2 ใบเพื่อ Stand Character ได้และ Command นี้จะไม่ถูกส่งลงดรอปโซน"
+  },
+  {
+    "id": "CMD_TRIG_01",
+    "name": "Trigger Command (+5pt)",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 5,
+    "count": 2,
+    "isTrigger": true,
+    "text": "Trigger: ได้รับ 5 แต้ม และตัดจบเทิร์นทันที"
+  },
+  {
+    "id": "CHAR_01",
+    "name": "Char Vanilla A",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Red"],
+    "weaknesses": ["Blue"],
+    "cost": 0,
+    "count": 3,
+    "text": "ไม่มีความสามารถ"
+  },
+  {
+    "id": "CHAR_02",
+    "name": "Char Vanilla B",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Blue"],
+    "weaknesses": ["Green"],
+    "cost": 0,
+    "count": 3,
+    "text": "ไม่มีความสามารถ"
+  },
+  {
+    "id": "CHAR_03",
+    "name": "Char Looter (D1/D1)",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Blue", "Yellow"],
+    "weaknesses": ["Green"],
+    "cost": 0,
+    "count": 2,
+    "text": "เมื่อลง จั่ว 1 ทิ้ง 1"
+  },
+  {
+    "id": "CHAR_04",
+    "name": "Char Recover Cmd",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Green"],
+    "weaknesses": ["Red"],
+    "cost": 0,
+    "count": 2,
+    "text": "เมื่อ Command ที่ติดตั้งยูนิทนี้ถูกส่งลงดรอป สามารถทิ้งการ์ดในมือ 1 ใบเพื่อนำกลับมาติดตั้งยูนิทใบนี้ได้"
+  },
+  {
+    "id": "CHAR_05",
+    "name": "Char Swapper",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Green", "Purple"],
+    "weaknesses": ["Red"],
+    "cost": 0,
+    "count": 2,
+    "text": "เมื่อลง สลับตำแหน่ง Character ตัวอื่นของเรา (Command ไม่ตาม)"
+  },
+  {
+    "id": "CHAR_06",
+    "name": "Char Bodyguard",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Yellow"],
+    "weaknesses": ["Purple", "Red"],
+    "cost": 0,
+    "count": 2,
+    "text": "พาสซีฟ เมื่อยูนิทที่อยู่ติดกันถูกโจมตี สามารถทิ้งการ์ดในมือ 2 ใบ เพื่อย้ายมาที่ตัวนี้ได้"
+  },
+  {
+    "id": "CHAR_07",
+    "name": "Char Inheritor",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Purple"],
+    "weaknesses": ["Yellow"],
+    "cost": 0,
+    "count": 2,
+    "text": "พาสซีฟ เมื่อถูกลงทับ จั่ว 1"
+  },
+  {
+    "id": "CHAR_08",
+    "name": "Char Rest Scorer",
+    "type": "Character",
+    "color": "White",
+    "attackElements": ["Red", "Yellow"],
+    "weaknesses": ["Blue"],
+    "cost": 0,
+    "count": 2,
+    "text": "พาสซีฟ ในเทิร์นเรา เมื่อยูนิทนี้อยู่ในสถานะ Rest จบเทิร์น ได้รับ 1 แต้ม"
+  },
+  {
+    "id": "SKL_01",
+    "name": "Skill: Sacrifice & Snipe",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 2,
+    "text": "นำ Character บนฟิลด์ของเรา 1 ใบลงสุสาน (Command จะลงดรอปด้วย) จากนั้น เลือก Command 1 ใบบนฟิลด์ (รวมของอีกฝ่ายด้วย) ส่งลงดรอป"
+  },
+  {
+    "id": "SKL_02",
+    "name": "Skill: Draw 1 Discard 1",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 3,
+    "text": "เทิร์นเรา จั่ว 1 ทิ้ง 1"
+  },
+  {
+    "id": "SKL_03",
+    "name": "Skill: Swap Position",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 2,
+    "text": "เทิร์นเรา สลับตำแหน่ง Character ตัวอื่นของเรา (Command ไม่ตาม)"
+  },
+  {
+    "id": "SKL_04",
+    "name": "Skill: Guard Reduce",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 3,
+    "text": "เทิร์นฝั่งตรงข้าม ใช้เมื่อถูกโจมตี แต้มที่ศัตรูได้รับเมื่อจบเทิร์น ลดลง 1 (ไม่สามารถต่ำกว่า 0)"
+  },
+  {
+    "id": "SKL_05",
+    "name": "Skill: Full Board Draw",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 2,
+    "text": "เทิร์นเรา จั่ว 1 ถ้าบนฟิลด์มี Character 3 ตัวขึ้นไป จั่วเพิ่มอีก 1"
+  }
+]

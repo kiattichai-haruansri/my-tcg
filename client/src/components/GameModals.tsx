@@ -1,0 +1,211 @@
+import { useEffect, useState } from 'react';
+import type { CardInstance, GameState, PendingAnswer } from '../../../shared/types';
+import { COLOR_STYLES, type ViewingPile } from './uiStyles';
+
+interface GameModalsProps {
+  state: GameState;
+  showLog: boolean;
+  viewingPile: ViewingPile;
+  replacingCmdSlot: number | null;
+  confirmSkillCard: CardInstance | null;
+  onCloseLog: () => void;
+  onClosePile: () => void;
+  onCloseReplaceCmd: () => void;
+  onCloseConfirmSkill: () => void;
+  onConfirmSkillPlay: (instanceId: string) => Promise<void>;
+  onReplaceCommand: (slotIndex: number, discardInstanceId: string) => Promise<void>;
+  onSubmitPending: (answer: PendingAnswer) => Promise<void>;
+}
+
+export function GameModals({
+  state,
+  showLog,
+  viewingPile,
+  replacingCmdSlot,
+  confirmSkillCard,
+  onCloseLog,
+  onClosePile,
+  onCloseReplaceCmd,
+  onCloseConfirmSkill,
+  onConfirmSkillPlay,
+  onReplaceCommand,
+  onSubmitPending,
+}: GameModalsProps) {
+  const [pickedSlots, setPickedSlots] = useState<{ ownerId: string; slotIndex: number }[]>([]);
+  const [submittingSkill, setSubmittingSkill] = useState(false);
+
+  const me = state.players[state.activePlayerId];
+
+  const handlePendingResolve = async (answer: PendingAnswer) => {
+    setPickedSlots([]);
+    await onSubmitPending(answer);
+  };
+
+  useEffect(() => {
+    setPickedSlots([]);
+  }, [state.pendingAction?.type, state.pendingAction?.reason, state.pendingAction?.playerId]);
+
+  return (
+    <>
+      {viewingPile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClosePile}>
+          <div className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">{viewingPile.title}</h2>
+              <button onClick={onClosePile} className="cursor-pointer rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300">ปิด</button>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {viewingPile.cards.map((item) => (
+                <div key={item.instanceId} className={`w-40 rounded-lg border-2 bg-slate-800/90 p-2.5 ${COLOR_STYLES[item.card.color]}`}>
+                  <div className="text-[10px] text-slate-300">{item.card.type}</div>
+                  <div className="mt-1 text-xs font-bold text-white">{item.card.name}</div>
+                  <p className="mt-1 text-[10px] text-slate-200">{item.card.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLog && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={onCloseLog}>
+          <aside className="flex h-full w-full max-w-sm flex-col border-l border-slate-700 bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <strong className="text-sm text-white">Game Log ({state.logs.length})</strong>
+              <button onClick={onCloseLog} className="cursor-pointer rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300">ปิด</button>
+            </div>
+            <ul className="flex-1 list-disc space-y-1.5 overflow-y-auto pl-4 text-xs text-slate-300">
+              {[...state.logs].reverse().map((log, i) => <li key={i}>{log}</li>)}
+            </ul>
+          </aside>
+        </div>
+      )}
+
+      {replacingCmdSlot !== null && me && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onCloseReplaceCmd}>
+          <div className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-amber-500/60 bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-amber-300">เปลี่ยน Command — ช่องที่ {replacingCmdSlot + 1}</h2>
+              <button onClick={onCloseReplaceCmd} className="cursor-pointer rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300">ยกเลิก</button>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {me.hand.map((item) => (
+                <button
+                  key={item.instanceId}
+                  onClick={async () => {
+                    await onReplaceCommand(replacingCmdSlot, item.instanceId);
+                    onCloseReplaceCmd();
+                  }}
+                  className={`w-40 cursor-pointer rounded-lg border-2 bg-slate-800/90 p-2.5 text-left hover:border-amber-400 ${COLOR_STYLES[item.card.color]}`}
+                >
+                  <div className="text-[10px] text-slate-300">{item.card.type}</div>
+                  <div className="mt-1 text-xs font-bold text-white">{item.card.name}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmSkillCard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onCloseConfirmSkill}>
+          <div className="w-full max-w-sm rounded-xl border border-indigo-500/60 bg-slate-900 p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="text-xs font-semibold text-indigo-300">ยืนยันการใช้ Skill</div>
+            <div className="mt-1 text-lg font-bold text-white">{confirmSkillCard.card.name}</div>
+            <p className="mt-3 rounded-lg bg-slate-950/80 p-3 text-xs leading-relaxed text-slate-200">{confirmSkillCard.card.text}</p>
+            <div className="mt-4 flex gap-2">
+              <button onClick={onCloseConfirmSkill} className="flex-1 cursor-pointer rounded-lg bg-slate-800 py-2 text-xs text-slate-200">
+                ยกเลิก
+              </button>
+              <button
+                disabled={submittingSkill}
+                onClick={async () => {
+                  setSubmittingSkill(true);
+                  try {
+                    await onConfirmSkillPlay(confirmSkillCard.instanceId);
+                    onCloseConfirmSkill();
+                  } finally {
+                    setSubmittingSkill(false);
+                  }
+                }}
+                className="flex-1 cursor-pointer rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:bg-slate-700"
+              >
+                ยืนยันใช้สกิล
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {state.pendingAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-xl border-2 border-cyan-400/80 bg-slate-900 p-4">
+            <h2 className="text-sm font-bold text-cyan-300">เอฟเฟกต์กำลังทำงาน ({state.pendingAction.playerId})</h2>
+            <p className="mb-3 text-xs text-slate-300">{state.pendingAction.reason}</p>
+
+            {state.pendingAction.type === 'SELECT_CARD' && (
+              <div className="flex flex-wrap gap-2.5">
+                {state.pendingAction.options.map((opt) => (
+                  <button
+                    key={opt.instanceId}
+                    onClick={() => handlePendingResolve({ cardInstanceIds: [opt.instanceId] })}
+                    className={`w-44 cursor-pointer rounded-lg border-2 bg-slate-800 p-2.5 text-left ${opt.color ? COLOR_STYLES[opt.color] : 'border-slate-600'}`}
+                  >
+                    <div className="text-xs font-bold text-white">{opt.name}</div>
+                    <p className="mt-1 text-[10px] text-slate-200">{opt.text}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {state.pendingAction.type === 'SELECT_SLOTS' && (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {state.pendingAction.options.map((opt) => {
+                  const selected = pickedSlots.some((s) => s.ownerId === opt.ownerId && s.slotIndex === opt.slotIndex);
+                  return (
+                    <button
+                      key={`${opt.ownerId}_${opt.slotIndex}`}
+                      onClick={() => {
+                        if (state.pendingAction?.type !== 'SELECT_SLOTS') return;
+                        if (state.pendingAction.selectCount === 1) {
+                          handlePendingResolve({ slots: [{ ownerId: opt.ownerId, slotIndex: opt.slotIndex }] });
+                          return;
+                        }
+                        const next = selected
+                          ? pickedSlots.filter((s) => !(s.ownerId === opt.ownerId && s.slotIndex === opt.slotIndex))
+                          : [...pickedSlots, { ownerId: opt.ownerId, slotIndex: opt.slotIndex }];
+                        if (next.length === 2) handlePendingResolve({ slots: next });
+                        else setPickedSlots(next);
+                      }}
+                      className={`cursor-pointer rounded-lg border-2 p-3 text-left ${selected ? 'border-cyan-400 bg-cyan-950/50' : 'border-slate-600 bg-slate-800'}`}
+                    >
+                      <div className="text-xs font-bold text-white">{opt.label}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {state.pendingAction.type === 'INFO_VIEW' && (
+              <button
+                onClick={() => handlePendingResolve({ skip: false })}
+                className="cursor-pointer rounded bg-cyan-600 px-3 py-1 text-xs font-bold text-white"
+              >
+                ตกลง (ปิด)
+              </button>
+            )}
+
+            {state.pendingAction.type !== 'INFO_VIEW' && state.pendingAction.optional && (
+              <button
+                onClick={() => handlePendingResolve({ skip: true })}
+                className="mt-3 cursor-pointer rounded bg-slate-700 px-3 py-1 text-xs text-slate-200"
+              >
+                ข้าม
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
