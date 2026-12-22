@@ -262,5 +262,68 @@
     "cost": 0,
     "count": 2,
     "text": "เทิร์นเรา จั่ว 1 ถ้าบนฟิลด์มี Character 3 ตัวขึ้นไป จั่วเพิ่มอีก 1"
+  },
+  {
+    "id": "SKL_06",
+    "name": "Skill: Shuffle & Draw",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 3,
+    "text": "เทิร์นเรา สับ Main Deck ของเรา จากนั้นจั่ว 1"
+  },
+  {
+    "id": "SKL_07",
+    "name": "Skill: Command Shuffle",
+    "type": "Skill",
+    "color": "White",
+    "cost": 1,
+    "count": 2,
+    "text": "เทิร์นเรา สับ Command Deck ของเรา"
+  },
+  {
+    "id": "SKL_08",
+    "name": "Skill: Re-Deck Main",
+    "type": "Skill",
+    "color": "White",
+    "cost": 1,
+    "count": 2,
+    "text": "เทิร์นเรา นำสุสาน Main ทั้งหมดกลับไปสับเป็น Main Deck ใหม่"
+  },
+  {
+    "id": "SKL_09",
+    "name": "Skill: Re-Deck Command",
+    "type": "Skill",
+    "color": "White",
+    "cost": 1,
+    "count": 2,
+    "text": "เทิร์นเรา นำ Command Drop ทั้งหมดกลับไปสับเป็น Command Deck ใหม่"
+  },
+  {
+    "id": "SKL_10",
+    "name": "Skill: Mulligan Swap",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 2,
+    "text": "เทิร์นเรา คืนการ์ดบนมือ 1-2 ใบสับเข้า Main Deck แล้วจั่วเท่าจำนวนที่คืน"
+  },
+  {
+    "id": "SKL_11",
+    "name": "Skill: Guard Stand Tech",
+    "type": "Skill",
+    "color": "White",
+    "cost": 1,
+    "count": 2,
+    "text": "เทิร์นฝั่งตรงข้าม ใช้เมื่อถูกโจมตี Stand Character ที่ติด Rest ของเรา 1 ตัว"
+  },
+  {
+    "id": "SKL_12",
+    "name": "Skill: Scry 2 Mill 1",
+    "type": "Skill",
+    "color": "White",
+    "cost": 0,
+    "count": 2,
+    "text": "เทิร์นเรา ดูท็อป Main Deck 2 ใบ เก็บไว้บนสุด 1 ใบ ทิ้งลงสุสาน 1 ใบ"
   }
 ]

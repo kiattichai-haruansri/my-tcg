@@ -1,6 +1,14 @@
 import type { GameState } from '../../../shared/types';
 
 export type PlayerId = 'P1' | 'P2';
+export type RoomMode = 'normal' | 'tutorial';
+
+export interface DeckPayload {
+  id?: string;
+  name?: string;
+  mainDeckIds: string[];
+  commandDeckIds: string[];
+}
 
 export interface RoomSession {
   roomId: string;
@@ -9,6 +17,7 @@ export interface RoomSession {
 }
 
 export interface RoomJoinResponse extends RoomSession {
+  mode?: RoomMode;
   state: GameState;
   error?: string;
 }
@@ -16,16 +25,44 @@ export interface RoomJoinResponse extends RoomSession {
 export const API_URL = 'http://localhost:3000';
 export const WS_URL = 'ws://localhost:3000';
 
-export async function createRoom(): Promise<RoomJoinResponse> {
-  const res = await fetch(`${API_URL}/rooms`, { method: 'POST' });
-  return res.json();
+export async function createRoomWithDeck(
+  payload: { mode?: RoomMode; deck?: DeckPayload } = {}
+): Promise<RoomJoinResponse> {
+  const res = await fetch(`${API_URL}/rooms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as RoomJoinResponse;
+  if (!res.ok) {
+    throw new Error(data.error || `Create room failed: ${res.status}`);
+  }
+  return data;
 }
 
-export async function joinRoom(roomId: string): Promise<{ ok: boolean; data: RoomJoinResponse }> {
+export async function createRoom(mode: RoomMode = 'normal'): Promise<RoomJoinResponse> {
+  return createRoomWithDeck({ mode });
+}
+
+export async function joinRoomWithDeck(
+  roomId: string,
+  payload: { deck?: DeckPayload } = {}
+): Promise<{ ok: boolean; data: RoomJoinResponse }> {
   const code = roomId.trim().toUpperCase();
-  const res = await fetch(`${API_URL}/rooms/${code}/join`, { method: 'POST' });
-  const data = await res.json();
+  const res = await fetch(`${API_URL}/rooms/${code}/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as RoomJoinResponse;
   return { ok: res.ok, data };
+}
+
+export async function joinRoom(
+  roomId: string,
+  deck?: DeckPayload
+): Promise<{ ok: boolean; data: RoomJoinResponse }> {
+  return joinRoomWithDeck(roomId, { deck });
 }
 
 export async function postRoomAction(

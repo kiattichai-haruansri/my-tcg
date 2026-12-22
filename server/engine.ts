@@ -3,6 +3,7 @@ import type {
     BaseCard,
     CardInstance,
     GameState,
+    PendingAnswer,
     PlayerState,
     UnitOnField,
 } from '../shared/types';
@@ -15,11 +16,18 @@ import {
     onEndTurnUnit,
     onSkillPlay,
     onUnitRest,
-    resolvePendingAction,
+    resolvePendingAction as resolveEffectPendingAction,
     resolveAttackWithReactions,
 } from './effects';
 
-export { resolvePendingAction };
+interface PendingCostJob {
+    playerId: string;
+    instanceId: string;
+    slotIndex?: number;
+    cost: number;
+}
+
+const pendingCostJobs = new Map<string, PendingCostJob>();
 
 let uidCounter = 1;
 const nextId = (prefix: string) => `${prefix}_${uidCounter++}`;
@@ -68,6 +76,7 @@ function createPlayer(id: string, allCards: BaseCard[]): PlayerState {
 
 export function createInitialState(allCards: BaseCard[]): GameState {
     clearPendingResolvers();
+    pendingCostJobs.clear();
     const state: GameState = {
         players: {
             P1: createPlayer('P1', allCards),
@@ -119,18 +128,58 @@ function popTopCommand(state: GameState, player: PlayerState): CardInstance | nu
     return player.commandDeck.pop() ?? null;
 }
 
-export function playCard(
+function validateCharacterSlot(
+    state: GameState,
+    player: PlayerState,
+    slotIndex?: number
+): { ok: true; targetSlot: number; existingUnit: UnitOnField | null } | { ok: false } {
+    const maxAllowedUnits = Math.min(3, Math.max(1, player.turnCount));
+    const currentCount = player.slots.filter((s) => s !== null).length;
+    const targetSlot =
+        slotIndex !== undefined ? slotIndex : player.slots.findIndex((s) => s === null);
+
+    if (targetSlot === -1) {
+        state.logs.push(`[${player.id}] สนามเต็ม 3 ช่องแล้ว! กรุณาเลือกช่องเพื่อลงทับ`);
+        return { ok: false };
+    }
+
+    const existingUnit = player.slots[targetSlot] ?? null;
+    if (!existingUnit && currentCount >= maxAllowedUnits) {
+        state.logs.push(
+            `[${player.id}] เทิร์นที่ ${player.turnCount} ลงได้สูงสุด ${maxAllowedUnits} ตัวเท่านั้น`
+        );
+        return { ok: false };
+    }
+
+    if (existingUnit) {
+        if (existingUnit.isRest) {
+            state.logs.push(
+                `[${player.id}] ลงทับได้เฉพาะตัวที่ Stand อยู่เท่านั้น (ช่อง ${targetSlot + 1} ติด Rest)`
+            );
+            return { ok: false };
+        }
+        if (existingUnit.overwrittenThisTurn) {
+            state.logs.push(`[${player.id}] ช่อง ${targetSlot + 1} ลงทับไปแล้วในเทิร์นนี้`);
+            return { ok: false };
+        }
+        if (existingUnit.summonedTurn === state.turnNumber) {
+            state.logs.push(
+                `[${player.id}] ห้ามลงทับตัวที่เพิ่งลงในเทิร์นเดียวกัน (ช่อง ${targetSlot + 1})`
+            );
+            return { ok: false };
+        }
+    }
+
+    return { ok: true, targetSlot, existingUnit };
+}
+
+function executePlayCard(
     state: GameState,
     playerId: string,
     instanceId: string,
     slotIndex?: number
 ) {
     const player = state.players[playerId];
-    if (state.winnerId || state.pendingAction) return;
-    if (state.phase !== 'MAIN') {
-        state.logs.push(`[${playerId}] เล่นการ์ดได้เฉพาะใน MAIN Phase เท่านั้น`);
-        return;
-    }
     if (!player) return;
 
     const idx = player.hand.findIndex((c) => c.instanceId === instanceId);
@@ -138,38 +187,11 @@ export function playCard(
     const targetCard = player.hand[idx]!;
 
     if (targetCard.card.type === 'Character') {
-        const maxAllowedUnits = Math.min(3, Math.max(1, player.turnCount));
-        const currentCount = player.slots.filter((s) => s !== null).length;
-        const targetSlot =
-            slotIndex !== undefined ? slotIndex : player.slots.findIndex((s) => s === null);
-
-        if (targetSlot === -1) {
-            state.logs.push(`[${playerId}] สนามเต็ม 3 ช่องแล้ว! กรุณาเลือกช่องเพื่อลงทับ`);
-            return;
-        }
-
-        const existingUnit = player.slots[targetSlot];
-        if (!existingUnit && currentCount >= maxAllowedUnits) {
-            state.logs.push(
-                `[${playerId}] เทิร์นที่ ${player.turnCount} ลงได้สูงสุด ${maxAllowedUnits} ตัวเท่านั้น`
-            );
-            return;
-        }
+        const check = validateCharacterSlot(state, player, slotIndex);
+        if (!check.ok) return;
+        const { targetSlot, existingUnit } = check;
 
         if (existingUnit) {
-            if (existingUnit.isRest) {
-                state.logs.push(`[${playerId}] ลงทับได้เฉพาะตัวที่ Stand อยู่เท่านั้น (ช่อง ${targetSlot + 1} ติด Rest)`);
-                return;
-            }
-            if (existingUnit.overwrittenThisTurn) {
-                state.logs.push(`[${playerId}] ช่อง ${targetSlot + 1} ลงทับไปแล้วในเทิร์นนี้`);
-                return;
-            }
-            if (existingUnit.summonedTurn === state.turnNumber) {
-                state.logs.push(`[${playerId}] ห้ามลงทับตัวที่เพิ่งลงในเทิร์นเดียวกัน (ช่อง ${targetSlot + 1})`);
-                return;
-            }
-
             player.discard.push(existingUnit.character);
             if (existingUnit.attachedCommand) {
                 player.commandDiscard.push(existingUnit.attachedCommand);
@@ -202,7 +224,7 @@ export function playCard(
 
         state.logs.push(
             `[${playerId}] ลง "${played.card.name}" ที่ช่อง ${targetSlot + 1}` +
-            (newCmd ? ` → เปิดได้ Command "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม)` : '')
+                (newCmd ? ` → เปิดได้ Command "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม)` : '')
         );
 
         onCharacterPlay[played.card.id]?.({
@@ -241,6 +263,115 @@ export function playCard(
     player.discard.push(played);
     state.logs.push(`[${playerId}] ร่าย Skill "${played.card.name}"`);
     onSkillPlay[played.card.id]?.({ state, playerId, card: played });
+}
+
+export function playCard(
+    state: GameState,
+    playerId: string,
+    instanceId: string,
+    slotIndex?: number
+) {
+    const player = state.players[playerId];
+    if (state.winnerId || state.pendingAction) return;
+    if (state.phase !== 'MAIN') {
+        state.logs.push(`[${playerId}] เล่นการ์ดได้เฉพาะใน MAIN Phase เท่านั้น`);
+        return;
+    }
+    if (!player) return;
+
+    const idx = player.hand.findIndex((c) => c.instanceId === instanceId);
+    if (idx === -1) return;
+    const targetCard = player.hand[idx]!;
+
+    // เช็กเงื่อนไขช่องของ Character ก่อนเสมอ จะได้ไม่เสีย Cost ฟรีถ้าลงไม่ได้
+    if (targetCard.card.type === 'Character') {
+        const check = validateCharacterSlot(state, player, slotIndex);
+        if (!check.ok) return;
+    }
+
+    const cost = targetCard.card.cost ?? 0;
+    if (cost <= 0) {
+        executePlayCard(state, playerId, instanceId, slotIndex);
+        return;
+    }
+
+    const otherHandCards = player.hand.filter((c) => c.instanceId !== instanceId);
+    if (otherHandCards.length < cost) {
+        state.logs.push(
+            `[${playerId}] การ์ดบนมือไม่พอจ่าย Cost สำหรับ "${targetCard.card.name}" (ต้องทิ้ง ${cost} ใบ)`
+        );
+        return;
+    }
+
+    const pendingId = nextId('cost');
+    pendingCostJobs.set(pendingId, { playerId, instanceId, slotIndex, cost });
+    state.pendingAction = {
+        id: pendingId,
+        type: 'SELECT_CARD',
+        playerId,
+        reason: `จ่าย Cost: เลือกทิ้งการ์ดบนมือ ${cost} ใบเพื่อใช้ "${targetCard.card.name}"`,
+        options: otherHandCards.map((c) => ({
+            instanceId: c.instanceId,
+            name: c.card.name,
+            subtitle: `${c.card.type} • Cost ${c.card.cost}`,
+            text: c.card.text,
+            color: c.card.color,
+        })),
+        minSelect: cost,
+        maxSelect: cost,
+        optional: true,
+    };
+}
+
+export function resolvePendingAction(
+    state: GameState,
+    playerId: string,
+    answer: PendingAnswer
+) {
+    const pending = state.pendingAction;
+    if (!pending || pending.playerId !== playerId) return;
+
+    const job = pendingCostJobs.get(pending.id);
+    if (!job) {
+        resolveEffectPendingAction(state, playerId, answer);
+        return;
+    }
+
+    pendingCostJobs.delete(pending.id);
+    state.pendingAction = null;
+
+    if (answer.skip) {
+        state.logs.push(`[${playerId}] ยกเลิกการจ่าย Cost`);
+        return;
+    }
+
+    const player = state.players[playerId];
+    const selectedIds = answer.cardInstanceIds ?? [];
+    if (!player || selectedIds.length !== job.cost) {
+        state.logs.push(`[${playerId}] จำนวนการ์ดที่เลือกทิ้งไม่ตรงกับ Cost (${job.cost} ใบ)`);
+        return;
+    }
+
+    const discardedNames: string[] = [];
+    for (const id of selectedIds) {
+        if (id === job.instanceId) continue;
+        const handIdx = player.hand.findIndex((c) => c.instanceId === id);
+        if (handIdx !== -1) {
+            const [removed] = player.hand.splice(handIdx, 1);
+            if (removed) {
+                player.discard.push(removed);
+                discardedNames.push(removed.card.name);
+            }
+        }
+    }
+
+    if (discardedNames.length < job.cost) {
+        state.logs.push(`[${playerId}] การ์ดที่เลือกไม่ถูกต้อง ยกเลิกการลง`);
+        return;
+    }
+
+    state.logs.push(`[${playerId}] จ่าย Cost ทิ้งมือ ${discardedNames.join(', ')}`);
+    executePlayCard(state, playerId, job.instanceId, job.slotIndex);
 }
 
 export function resolveNext(state: GameState) {
@@ -298,7 +429,7 @@ export function replaceCommand(
 
     state.logs.push(
         `[${playerId}] ทิ้ง "${discarded?.card.name}" + Rest ช่อง ${slotIndex + 1} เพื่อเปลี่ยน Command` +
-        (newCmd ? ` → ได้ "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม)` : '')
+            (newCmd ? ` → ได้ "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม)` : '')
     );
 
     if (newCmd?.card.isTrigger) {

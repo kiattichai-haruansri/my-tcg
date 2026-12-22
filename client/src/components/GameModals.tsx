@@ -1,6 +1,33 @@
 import { useEffect, useState } from 'react';
 import type { CardInstance, GameState, PendingAnswer } from '../../../shared/types';
 import { COLOR_STYLES, type ViewingPile } from './uiStyles';
+import cardsJson from '../../../shared/cards.json';
+
+export type CardMeta = {
+  id: string;
+  name?: string;
+  type?: string;
+  color?: string;
+  cost?: number;
+  points?: number;
+  text?: string;
+  effect?: string;
+  strongAgainst?: string[];
+  weakAgainst?: string[];
+};
+
+const CARD_LIST = Array.isArray(cardsJson)
+  ? (cardsJson as CardMeta[])
+  : (Object.values(cardsJson as Record<string, CardMeta>));
+
+export const CARD_BY_ID: Record<string, CardMeta> = Object.fromEntries(
+  CARD_LIST.filter((c) => c && c.id).map((c) => [c.id, c])
+);
+
+export function resolveCardMeta(cardId?: string): CardMeta | undefined {
+  if (!cardId) return undefined;
+  return CARD_BY_ID[cardId] ?? CARD_BY_ID[cardId.split('_')[0]];
+}
 
 interface GameModalsProps {
   state: GameState;
@@ -35,6 +62,25 @@ export function GameModals({
   const [submittingSkill, setSubmittingSkill] = useState(false);
 
   const me = state.players[state.activePlayerId];
+  const pending = state.pendingAction;
+
+  const pendingObj = pending as {
+    cardId?: string;
+    revealedCardId?: string;
+    card?: { id?: string; name?: string; type?: string; color?: string; points?: number; text?: string; effect?: string };
+    cards?: CardInstance[];
+  } | null;
+
+  const matchedId =
+    pendingObj?.cardId ??
+    pendingObj?.revealedCardId ??
+    pendingObj?.card?.id ??
+    pending?.reason?.match(/\b(CMD_\d+|CHAR_\d+|SKL_\d+)\b/i)?.[1]?.toUpperCase();
+
+  const catalogCard = resolveCardMeta(matchedId);
+  const previewCard = pendingObj?.card
+    ? { ...catalogCard, ...pendingObj.card }
+    : catalogCard;
 
   const handlePendingResolve = async (answer: PendingAnswer) => {
     setPickedSlots([]);
@@ -142,6 +188,41 @@ export function GameModals({
           <div className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-xl border-2 border-cyan-400/80 bg-slate-900 p-4">
             <h2 className="text-sm font-bold text-cyan-300">เอฟเฟกต์กำลังทำงาน ({state.pendingAction.playerId})</h2>
             <p className="mb-3 text-xs text-slate-300">{state.pendingAction.reason}</p>
+            {pendingObj?.cards?.length ? (
+              <div className="mb-3 flex flex-wrap gap-2.5">
+                {pendingObj.cards.map((item) => (
+                  <div
+                    key={item.instanceId}
+                    className={`w-44 rounded-lg border-2 bg-slate-800 p-2.5 text-left ${COLOR_STYLES[item.card.color] ?? 'border-slate-600'
+                      }`}
+                  >
+                    <div className="text-[10px] text-slate-300">{item.card.type}</div>
+                    <div className="mt-0.5 text-xs font-bold text-white">{item.card.name}</div>
+                    <p className="mt-1 whitespace-pre-line text-[10px] text-slate-200">{item.card.text}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              previewCard && (
+                <div className="mb-3 rounded-lg border border-slate-700 bg-slate-800/90 p-3 text-left text-xs">
+                  <div className="flex items-center justify-between gap-2 font-bold text-white">
+                    <span>{previewCard.name ?? previewCard.id}</span>
+                    <span className="text-[11px] font-normal text-slate-400">
+                      {[
+                        previewCard.type,
+                        previewCard.color,
+                        previewCard.points != null ? `+${previewCard.points} แต้ม` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 whitespace-pre-line text-slate-200">
+                    {previewCard.text ?? previewCard.effect ?? 'ไม่มีข้อความความสามารถ'}
+                  </p>
+                </div>
+              )
+            )}
 
             {state.pendingAction.type === 'SELECT_CARD' && (
               <div className="flex flex-wrap gap-2.5">

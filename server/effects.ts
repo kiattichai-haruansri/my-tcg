@@ -50,6 +50,15 @@ export function resolvePendingAction(state: GameState, playerId: string, answer:
 }
 
 // ---------- Helpers ----------
+function shuffleArray<T>(arr: T[]): T[] {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+    }
+    return copy;
+}
+
 export function drawCards(state: GameState, playerId: string, count: number) {
     const player = state.players[playerId];
     if (!player) return;
@@ -60,7 +69,7 @@ export function drawCards(state: GameState, playerId: string, count: number) {
                 state.logs.push(`[${playerId}] กองหลักและสุสานว่างหมด จั่วเพิ่มไม่ได้`);
                 break;
             }
-            player.mainDeck = [...player.discard].sort(() => Math.random() - 0.5);
+            player.mainDeck = shuffleArray(player.discard);
             player.discard = [];
             state.logs.push(`[${playerId}] 🔄 รีกอง Main Deck จากสุสาน`);
         }
@@ -478,6 +487,146 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
             `[${playerId}] ✨ SKL_05 ทำงาน: มีตัวละคร ${charCount} ตัว → จั่วการ์ด ${drawAmount} ใบ`
         );
     },
+    // SKL_06: สับ Main Deck ของเรา แล้วจั่ว 1
+    SKL_06: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player) return;
+        player.mainDeck = shuffleArray(player.mainDeck);
+        drawCards(state, playerId, 1);
+        state.logs.push(`[${playerId}] 🔀 SKL_06: สับ Main Deck และจั่ว 1 ใบ`);
+    },
+    // SKL_07: สับ Command Deck ของเรา
+    SKL_07: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player) return;
+        player.commandDeck = shuffleArray(player.commandDeck);
+        state.logs.push(`[${playerId}] 🔀 SKL_07: สับ Command Deck แล้ว`);
+    },
+    // SKL_08: นำสุสาน Main ทั้งหมดกลับไปสับเป็น Main Deck ใหม่
+    SKL_08: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player) return;
+        if (player.discard.length === 0) {
+            state.logs.push(`[${playerId}] SKL_08: สุสาน Main ว่างเปล่า รีกองไม่ได้`);
+            return;
+        }
+        player.mainDeck = shuffleArray([...player.mainDeck, ...player.discard]);
+        player.discard = [];
+        state.logs.push(`[${playerId}] ♻️ SKL_08: รีกอง Main Deck จากสุสานเรียบร้อย`);
+    },
+    // SKL_09: นำ Command Drop ทั้งหมดกลับไปสับเป็น Command Deck ใหม่
+    SKL_09: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player) return;
+        if (player.commandDiscard.length === 0) {
+            state.logs.push(`[${playerId}] SKL_09: Command Drop ว่างเปล่า รีกองไม่ได้`);
+            return;
+        }
+        player.commandDeck = shuffleArray([...player.commandDeck, ...player.commandDiscard]);
+        player.commandDiscard = [];
+        state.logs.push(`[${playerId}] ♻️ SKL_09: รีกอง Command Deck จาก Command Drop เรียบร้อย`);
+    },
+    // SKL_10: คืนการ์ดบนมือ 1-2 ใบสับเข้า Main Deck แล้วจั่วเท่าจำนวนที่คืน
+    SKL_10: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player || player.hand.length === 0) return;
+
+        const maxReturn = Math.min(2, player.hand.length);
+        setPendingPrompt(
+            state,
+            {
+                type: 'SELECT_CARD',
+                playerId,
+                reason: `SKL_10: เลือกการ์ดบนมือ 1-${maxReturn} ใบเพื่อสับกลับ Main Deck แล้วจั่วใหม่`,
+                options: player.hand.map(toCardOption),
+                minSelect: 1,
+                maxSelect: maxReturn,
+                optional: true,
+            },
+            (ans) => {
+                if (ans.skip) {
+                    state.logs.push(`[${playerId}] SKL_10: ข้ามการคืนการ์ด`);
+                    return;
+                }
+                const ids = (ans.cardInstanceIds ?? []).slice(0, maxReturn);
+                if (ids.length === 0) return;
+
+                const returned: CardInstance[] = [];
+                for (const id of ids) {
+                    const idx = player.hand.findIndex((c) => c.instanceId === id);
+                    if (idx !== -1) {
+                        const [removed] = player.hand.splice(idx, 1);
+                        if (removed) returned.push(removed);
+                    }
+                }
+                if (returned.length === 0) return;
+
+                player.mainDeck = shuffleArray([...player.mainDeck, ...returned]);
+                drawCards(state, playerId, returned.length);
+                state.logs.push(
+                    `[${playerId}] SKL_10: คืน ${returned.length} ใบสับเข้ากองและจั่วใหม่เท่ากัน`
+                );
+            }
+        );
+    },
+    // SKL_11: Stand Character ที่ติด Rest ของเรา 1 ตัว
+    SKL_11: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player) return;
+        const restSlotIdx = player.slots.findIndex((u) => u && u.isRest);
+        if (restSlotIdx === -1) {
+            state.logs.push(`[${playerId}] SKL_11: ไม่มี Character ที่ติด Rest ให้ Stand`);
+            return;
+        }
+        const unit = player.slots[restSlotIdx]!;
+        unit.isRest = false;
+        state.logs.push(
+            `[${playerId}] SKL_11: Stand "${unit.character.card.name}" ที่ช่อง ${restSlotIdx + 1}`
+        );
+    },
+    // SKL_12: ดูท็อป Main Deck 2 ใบ เลือก 1 ใบไว้บนสุด อีกใบลงสุสาน
+    SKL_12: ({ state, playerId }) => {
+        const player = state.players[playerId];
+        if (!player || player.mainDeck.length === 0) return;
+
+        const peekCount = Math.min(2, player.mainDeck.length);
+        const topCards: CardInstance[] = [];
+        for (let i = 0; i < peekCount; i++) {
+            const c = player.mainDeck.pop();
+            if (c) topCards.push(c);
+        }
+
+        if (topCards.length === 1) {
+            player.mainDeck.push(topCards[0]!);
+            state.logs.push(`[${playerId}] SKL_12: กองเหลือ 1 ใบ เก็บไว้บนสุด`);
+            return;
+        }
+
+        setPendingPrompt(
+            state,
+            {
+                type: 'SELECT_CARD',
+                playerId,
+                reason: 'SKL_12: เลือก 1 ใบเพื่อเก็บไว้บนสุดของ Main Deck (อีกใบจะถูกทิ้งลงสุสาน)',
+                options: topCards.map(toCardOption),
+                minSelect: 1,
+                maxSelect: 1,
+                optional: false,
+            },
+            (ans) => {
+                const keepId = ans.cardInstanceIds?.[0];
+                const keepCard = topCards.find((c) => c.instanceId === keepId) ?? topCards[0]!;
+                const millCard = topCards.find((c) => c.instanceId !== keepCard.instanceId);
+
+                if (millCard) player.discard.push(millCard);
+                player.mainDeck.push(keepCard);
+                state.logs.push(
+                    `[${playerId}] SKL_12: เก็บ "${keepCard.card.name}" ไว้บนสุด` +
+                        (millCard ? ` และทิ้ง "${millCard.card.name}" ลงสุสาน` : '')
+                );
+            }
+        );
+    },
 };
 
 // 9. เมื่อผู้เล่นกดสั่งใช้ Command บนสนาม "เทิร์นละครั้ง" (ACTIVATE)
@@ -599,6 +748,7 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
         );
     },
 };
+
 // 10. ระบบต่อสู้ + Reaction Window (เฟส 4: CHAR_06, CMD_11, CMD_12)
 export function resolveAttackWithReactions(
     state: GameState,
@@ -615,12 +765,10 @@ export function resolveAttackWithReactions(
     const initialDefender = defenderPlayer.slots[attackerSlotIndex];
     if (!attacker || attacker.isRest || !initialDefender) return;
 
-    // ฟังก์ชันปิดจ๊อบการคำนวณดาเมจหลังเลือกย้ายเป้า (ถ้ามี)
     const executeHit = (targetSlotIndex: number) => {
         const defender = defenderPlayer.slots[targetSlotIndex];
         if (!defender) return;
 
-        // 1. เช็ก CMD_11 (Aegis): ป้องกันทุกธาตุ (ไม่แพ้ทาง)
         const hasAegis = defender.attachedCommand?.card.id === 'CMD_11';
         const atkElements = attacker.character.card.attackElements ?? [attacker.character.card.color];
         const defWeaknesses = defender.character.card.weaknesses ?? [];
@@ -629,7 +777,6 @@ export function resolveAttackWithReactions(
             : atkElements.filter((el) => defWeaknesses.includes(el));
         const isWeak = matchedElements.length > 0;
 
-        // 2. ฟังก์ชันจัดการผลตอนจบการโจมตี (CMD_12 จะข้ามการเสีย Command และ Stand กลับ)
         const finalizeHit = (guardedByCmd12: boolean) => {
             if (guardedByCmd12) {
                 defender.isRest = false;
@@ -677,7 +824,6 @@ export function resolveAttackWithReactions(
             }
         };
 
-        // 3. เช็ก CMD_12 (Guard Stand): ถ้ามี CMD_12 และมือมีอย่างน้อย 2 ใบ → เด้งถาม
         if (defender.attachedCommand?.card.id === 'CMD_12' && defenderPlayer.hand.length >= 2) {
             setPendingPrompt(
                 state,
@@ -721,7 +867,6 @@ export function resolveAttackWithReactions(
         finalizeHit(false);
     };
 
-    // จับตัวตี Rest + เรียก onUnitRest (เช่น CMD_03) ทันที
     attacker.isRest = true;
     if (attacker.attachedCommand) {
         onUnitRest[attacker.attachedCommand.card.id]?.({
@@ -733,7 +878,6 @@ export function resolveAttackWithReactions(
         });
     }
 
-    // 0. เช็ก CHAR_06 (Bodyguard): มียูนิตข้างๆ (|idx - target| === 1) ที่เป็น CHAR_06 และมือมีอย่างน้อย 2 ใบไหม
     const bodyguardSlot = defenderPlayer.slots.findIndex(
         (u, idx) =>
             u !== null &&
