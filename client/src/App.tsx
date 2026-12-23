@@ -4,7 +4,8 @@ import { FieldZone } from './components/FieldZone';
 import { GameModals } from './components/GameModals';
 import { HandZone } from './components/HandZone';
 import { LobbyScreen } from './components/LobbyScreen';
-import type { ViewingPile } from './components/uiStyles';
+import type { InspectTarget, ViewingPile } from './components/uiStyles';
+import { getElementDotStyle } from './components/uiStyles';
 import {
   leaveRoom,
   API_URL,
@@ -17,6 +18,59 @@ import {
 import { TutorialOverlay } from './tutorial/TutorialOverlay';
 import { useTutorialRunner } from './tutorial/useTutorialRunner';
 
+type FieldInspectArg =
+  | InspectTarget
+  | {
+    id?: string;
+    name: string;
+    type?: string;
+    color?: string;
+    cost?: number;
+    points?: number;
+    attack?: number;
+    defense?: number;
+    text?: string;
+    isTrigger?: boolean;
+    attackElements?: string[];
+    weaknesses?: string[];
+    sourceLabel?: string;
+    attachedCommand?: InspectTarget['attachedCommand'];
+  }
+  | null;
+
+function normalizeInspectTarget(info: FieldInspectArg): InspectTarget | null {
+  if (!info) return null;
+
+  if ('card' in info && info.card) {
+    return {
+      card: info.card,
+      sourceLabel: info.sourceLabel,
+      attachedCommand: info.attachedCommand ?? null,
+    };
+  }
+
+  const shortInfo = info as Exclude<FieldInspectArg, InspectTarget | null>;
+
+  return {
+    card: {
+      id: shortInfo.id ?? '',
+      name: shortInfo.name,
+      type: shortInfo.type,
+      color: shortInfo.color,
+      cost: shortInfo.cost,
+      points: shortInfo.points,
+      attack: shortInfo.attack,
+      defense: shortInfo.defense,
+      text: shortInfo.text,
+      isTrigger: shortInfo.isTrigger,
+      attackElements: shortInfo.attackElements,
+      weaknesses: shortInfo.weaknesses,
+    },
+    sourceLabel: shortInfo.sourceLabel,
+    attachedCommand: shortInfo.attachedCommand ?? null,
+  };
+}
+
 export default function App() {
   const [session, setSession] = useState<RoomSession | null>(null);
   const [state, setState] = useState<GameState | null>(null);
@@ -25,6 +79,8 @@ export default function App() {
   const [confirmSkillCard, setConfirmSkillCard] = useState<CardInstance | null>(null);
   const [replacingCmdSlot, setReplacingCmdSlot] = useState<number | null>(null);
   const [viewingPile, setViewingPile] = useState<ViewingPile>(null);
+  const [inspectedTarget, setInspectedTarget] = useState<InspectTarget | null>(null);
+  const [inspectTab, setInspectTab] = useState<'char' | 'cmd'>('char');
   const [showLog, setShowLog] = useState(false);
   const [roomMode, setRoomMode] = useState<RoomMode>('normal');
   const [showTutorial, setShowTutorial] = useState(false);
@@ -33,6 +89,11 @@ export default function App() {
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
   const lastLogCountRef = useRef(0);
   const toastIdRef = useRef(0);
+
+  const inspectCard = (info: FieldInspectArg) => {
+    setInspectTab('char');
+    setInspectedTarget(normalizeInspectTarget(info));
+  };
 
   useEffect(() => {
     const logs = state?.logs ?? [];
@@ -91,6 +152,9 @@ export default function App() {
           } else {
             sessionStorage.removeItem(STORAGE_KEY);
           }
+        })
+        .catch(() => {
+          sessionStorage.removeItem(STORAGE_KEY);
         });
     } catch {
       sessionStorage.removeItem(STORAGE_KEY);
@@ -193,6 +257,8 @@ export default function App() {
     setConfirmSkillCard(null);
     setReplacingCmdSlot(null);
     setViewingPile(null);
+    setInspectedTarget(null);
+    setInspectTab('char');
     setShowLog(false);
     setSelectedMulliganIds([]);
     lastLogCountRef.current = 0;
@@ -246,12 +312,19 @@ export default function App() {
     setConfirmSkillCard(null);
     setReplacingCmdSlot(null);
     setViewingPile(null);
+    setInspectedTarget(null);
+    setInspectTab('char');
     setSelectedMulliganIds([]);
     lastLogCountRef.current = 0;
     setToasts([]);
   };
 
   const handleCardClick = (card: CardInstance) => {
+    inspectCard({
+      card: card.card,
+      sourceLabel: 'บนมือ',
+      attachedCommand: null,
+    });
     if (needMulligan) {
       handleToggleMulligan(card.instanceId);
       return;
@@ -302,35 +375,35 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 p-3 text-slate-100">
-      <div className="mx-auto max-w-[1400px] space-y-3">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-base font-bold text-white">TCG Test Bench</h1>
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 p-2.5 text-slate-100">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1460px] flex-1 flex-col gap-2">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-sm font-bold text-white">TCG Test Bench</h1>
             <button
               onClick={() => navigator.clipboard.writeText(session.roomId)}
-              className="cursor-pointer rounded bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/30"
+              className="cursor-pointer rounded bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/30"
             >
               Room: {session.roomId} • คุณคือ {myId}
             </button>
-            <span className="rounded bg-indigo-500/20 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">
+            <span className="rounded bg-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-300">
               Turn {state.turnNumber} • {state.activePlayerId} • {state.phase} Phase
             </span>
             {isMulliganPhase && (
-              <span className="rounded bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
+              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300">
                 MULLIGAN
               </span>
             )}
             {roomMode === 'tutorial' && (
-              <span className="rounded bg-cyan-500/20 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+              <span className="rounded bg-cyan-500/20 px-2 py-0.5 text-xs font-semibold text-cyan-300">
                 Tutorial Mode
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               onClick={() => setShowDebug((v) => !v)}
-              className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs transition ${showDebug
+              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs transition ${showDebug
                 ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
                 : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
                 }`}
@@ -339,7 +412,7 @@ export default function App() {
             </button>
             <button
               onClick={() => setShowLog((v) => !v)}
-              className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
             >
               {showLog ? 'ซ่อน Log' : `Log (${state.logs.length})`}
             </button>
@@ -356,7 +429,7 @@ export default function App() {
                 const ok = await runAction('/game/next-phase');
                 if (ok && isEndingTurn) tutorial.completeAction('END_TURN');
               }}
-              className={`cursor-pointer rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 ${highlightNextPhase
+              className={`cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 ${highlightNextPhase
                 ? 'animate-pulse ring-2 ring-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.65)]'
                 : ''
                 }`}
@@ -371,13 +444,13 @@ export default function App() {
             </button>
             <button
               onClick={handleReset}
-              className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+              className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
             >
               Reset Game
             </button>
             <button
               onClick={handleLeaveRoom}
-              className="cursor-pointer rounded-lg border border-amber-500/40 bg-slate-800 px-3 py-1.5 text-xs text-amber-300 hover:bg-slate-700"
+              className="cursor-pointer rounded-lg border border-amber-500/40 bg-slate-800 px-2.5 py-1 text-xs text-amber-300 hover:bg-slate-700"
             >
               ออกจากห้อง
             </button>
@@ -435,9 +508,7 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <p className="text-lg font-bold">
-                    {state.coinWinnerId} ชนะการสุ่มเหรียญ
-                  </p>
+                  <p className="text-lg font-bold">{state.coinWinnerId} ชนะการสุ่มเหรียญ</p>
                   <p className="mt-2 text-sm text-slate-400">
                     กำลังรออีกฝั่งเลือกว่าจะเริ่มก่อนหรือเริ่มหลัง...
                   </p>
@@ -448,36 +519,36 @@ export default function App() {
         )}
 
         {isMulliganPhase && (
-          <div className="rounded-xl border border-amber-500/60 bg-amber-950/40 px-4 py-3 text-center">
+          <div className="shrink-0 rounded-xl border border-amber-500/60 bg-amber-950/40 px-3.5 py-2 text-center">
             {!myMulliganDone ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-left">
-                  <p className="text-sm font-bold text-amber-300">
+                  <p className="text-xs font-bold text-amber-300">
                     เฟสเปลี่ยนมือเริ่มต้น (Mulligan) •{' '}
                     {state.firstPlayerId === myId ? 'คุณเริ่มก่อน (First)' : 'คุณเริ่มหลัง (Second)'}
                   </p>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-[11px] text-slate-300">
                     คลิกการ์ดบนมือที่ต้องการเปลี่ยน (เลือกไว้ {selectedMulliganIds.length} ใบ)
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => void handleConfirmMulligan([])}
-                    className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                    className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
                   >
                     เก็บมือเดิม
                   </button>
                   <button
                     disabled={selectedMulliganIds.length === 0}
                     onClick={() => void handleConfirmMulligan(selectedMulliganIds)}
-                    className="cursor-pointer rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                    className="cursor-pointer rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                   >
                     เปลี่ยนใบที่เลือก ({selectedMulliganIds.length})
                   </button>
                 </div>
               </div>
             ) : (
-              <p className="text-sm font-semibold text-slate-300">
+              <p className="text-xs font-semibold text-slate-300">
                 ยืนยันมือเริ่มต้นแล้ว — กำลังรอ {oppId} เปลี่ยนมือ...
               </p>
             )}
@@ -485,68 +556,222 @@ export default function App() {
         )}
 
         {state.logs.length > 0 && (
-          <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-xs text-slate-300">
+          <div className="shrink-0 truncate rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1 text-xs text-slate-300">
             <span className="mr-2 font-semibold text-cyan-400">ล่าสุด:</span>
             {state.logs[state.logs.length - 1]}
           </div>
         )}
 
-        <main className="space-y-3">
-          <FieldZone
-            player={oppPlayer}
-            state={state}
-            isBottom={false}
-            selectedCardToPlay={null}
-            onAction={handleFieldAction}
-            onSelectSlot={async () => { }}
-            onOpenReplaceCmd={async () => { }}
-            onViewPile={setViewingPile}
-          />
-          <FieldZone
-            player={myPlayer}
-            state={state}
-            isBottom={true}
-            showDebug={showDebug}
-            selectedCardToPlay={selectedCardToPlay}
-            onAction={handleFieldAction}
-            onSelectSlot={async (slotIndex) => {
-              if (isSetupBlocked) return;
-              if (!selectedCardToPlay) return;
-              if (!tutorial.canPerform('PLAY_CHAR')) return;
-              const ok = await runAction('/game/play', {
-                instanceId: selectedCardToPlay,
-                slotIndex,
-              });
-              setSelectedCardToPlay(null);
-              if (ok) tutorial.completeAction('PLAY_CHAR');
-            }}
-            onOpenReplaceCmd={(slotIndex) => {
-              if (isSetupBlocked) return;
-              if (!tutorial.canPerform('REPLACE_CMD')) return;
-              setReplacingCmdSlot(slotIndex);
-            }}
-            onViewPile={setViewingPile}
-            highlightSlotIndex={tutorial.step?.highlight?.mySlotIndex}
-            highlightReplaceCmdSlot={tutorial.step?.highlight?.replaceCmdSlot}
-          />
-          <HandZone
-            player={myPlayer}
-            isMyTurn={isMyTurn || needMulligan}
-            isMainPhase={state.phase === 'MAIN' || needMulligan}
-            mustDiscard={mustDiscard || needMulligan}
-            excessHand={needMulligan ? myPlayer.hand.length : excessHand}
-            selectedToDiscard={needMulligan ? selectedMulliganIds : selectedToDiscard}
-            selectedCardToPlay={selectedCardToPlay}
-            onToggleDiscard={needMulligan ? handleToggleMulligan : handleToggleDiscard}
-            onConfirmDiscard={
-              needMulligan
-                ? () => handleConfirmMulligan(selectedMulliganIds)
-                : handleConfirmDiscard
-            }
-            onCardClick={handleCardClick}
-            highlightCardId={tutorial.step?.highlight?.handCardId}
-          />
-        </main>
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[1fr_290px]">
+          <main className="flex min-h-0 flex-col gap-2 overflow-hidden">
+            <FieldZone
+              state={state}
+              viewerId={myId}
+              selectedSlot={selectedCardToPlay ? 0 : null}
+              onSelectSlot={async (slotIndex) => {
+                if (isSetupBlocked || !selectedCardToPlay) return;
+                if (!tutorial.canPerform('PLAY_CHAR')) return;
+                const ok = await runAction('/game/play', {
+                  instanceId: selectedCardToPlay,
+                  slotIndex,
+                });
+                setSelectedCardToPlay(null);
+                if (ok) tutorial.completeAction('PLAY_CHAR');
+              }}
+              onAttackSlot={async (slotIndex) => {
+                await handleFieldAction('/unit/attack', { slotIndex });
+              }}
+              onToggleRestSlot={async (slotIndex) => {
+                await handleFieldAction('/unit/toggle-rest', { slotIndex });
+              }}
+              onActivateCmdSlot={async (slotIndex) => {
+                await handleFieldAction('/unit/activate-command', { slotIndex });
+              }}
+              onOpenReplaceCmd={(slotIndex) => {
+                if (isSetupBlocked) return;
+                if (!tutorial.canPerform('REPLACE_CMD')) return;
+                setReplacingCmdSlot(slotIndex);
+              }}
+              onInspectCard={inspectCard}
+            />
+
+            <HandZone
+              hand={myPlayer.hand}
+              canPlay={
+                !isSetupBlocked &&
+                !state.winnerId &&
+                !state.pendingAction &&
+                ((isMyTurn && state.phase === 'MAIN') || needMulligan)
+              }
+              selectedSlot={null}
+              onPlayCard={(instanceId) => {
+                const found = myPlayer.hand.find((c) => c.instanceId === instanceId);
+                if (found) handleCardClick(found);
+              }}
+              onInspectCard={inspectCard}
+            />
+          </main>
+
+          <aside className="flex min-h-0 flex-col gap-2.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-900/90 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-cyan-300">
+                Card Inspector
+              </span>
+              {inspectedTarget && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedTarget(null);
+                    setInspectTab('char');
+                  }}
+                  className="cursor-pointer text-[11px] text-slate-400 hover:text-slate-200"
+                >
+                  ล้าง
+                </button>
+              )}
+            </div>
+
+            {inspectedTarget ? (
+              <div className="space-y-2.5 text-xs">
+                {inspectedTarget.sourceLabel && (
+                  <div className="text-[11px] text-slate-400">{inspectedTarget.sourceLabel}</div>
+                )}
+
+                {inspectedTarget.attachedCommand && (
+                  <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setInspectTab('char')}
+                      className={`flex-1 cursor-pointer rounded py-1 text-[11px] font-semibold ${inspectTab === 'char'
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                    >
+                      ตัวละคร
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectTab('cmd')}
+                      className={`flex-1 cursor-pointer rounded py-1 text-[11px] font-semibold ${inspectTab === 'cmd'
+                        ? 'bg-amber-600/30 text-amber-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                    >
+                      Command
+                    </button>
+                  </div>
+                )}
+
+                {inspectTab === 'cmd' && inspectedTarget.attachedCommand ? (
+                  <div className="space-y-2">
+                    <div className="text-sm font-bold text-amber-300">
+                      {inspectedTarget.attachedCommand.name}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+                      <span className="rounded bg-slate-800 px-2 py-0.5">
+                        +{inspectedTarget.attachedCommand.points ?? 1} แต้ม
+                      </span>
+                      {inspectedTarget.attachedCommand.isTrigger && (
+                        <span className="rounded bg-amber-600/30 px-2 py-0.5 text-amber-200">
+                          TRIGGER
+                        </span>
+                      )}
+                      <span className="rounded bg-slate-800 px-2 py-0.5">
+                        {inspectedTarget.attachedCommand.usedThisTurn ? 'ใช้แล้วเทิร์นนี้' : 'พร้อมใช้'}
+                      </span>
+                    </div>
+                    <p className="whitespace-pre-line rounded-lg bg-slate-950/80 p-2.5 leading-relaxed text-slate-200">
+                      {inspectedTarget.attachedCommand.text || 'ไม่มีข้อความความสามารถ Command'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="text-sm font-bold text-white">{inspectedTarget.card.name}</div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+                      {inspectedTarget.card.type && (
+                        <span className="rounded bg-slate-800 px-2 py-0.5">
+                          {inspectedTarget.card.type}
+                        </span>
+                      )}
+                      {inspectedTarget.card.color && (
+                        <span className="rounded bg-slate-800 px-2 py-0.5">
+                          {inspectedTarget.card.color}
+                        </span>
+                      )}
+                      {inspectedTarget.card.cost != null && (
+                        <span className="rounded bg-slate-800 px-2 py-0.5">
+                          Cost {inspectedTarget.card.cost}
+                        </span>
+                      )}
+                      {inspectedTarget.card.points != null && (
+                        <span className="rounded bg-slate-800 px-2 py-0.5">
+                          +{inspectedTarget.card.points} แต้ม
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                      <div className="rounded bg-slate-950/90 px-2 py-1 text-rose-300">
+                        ATK: {inspectedTarget.card.attack ?? '-'}
+                      </div>
+                      <div className="rounded bg-slate-950/90 px-2 py-1 text-sky-300">
+                        DEF: {inspectedTarget.card.defense ?? '-'}
+                      </div>
+                    </div>
+
+                    {(inspectedTarget.card.attackElements?.length ||
+                      inspectedTarget.card.weaknesses?.length) ? (
+                      <div className="space-y-1.5 rounded bg-slate-950/70 p-2 text-[11px] text-slate-300">
+                        {inspectedTarget.card.attackElements?.length ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-slate-400">ธาตุโจมตี:</span>
+                            {inspectedTarget.card.attackElements.map((el, i) => (
+                              <span key={`atk_${el}_${i}`} className="inline-flex items-center gap-1">
+                                <span className={`h-2.5 w-2.5 rounded-full border ${getElementDotStyle(el)}`} />
+                                <span>{el}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        {inspectedTarget.card.weaknesses?.length ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-slate-400">จุดอ่อน:</span>
+                            {inspectedTarget.card.weaknesses.map((el, i) => (
+                              <span key={`weak_${el}_${i}`} className="inline-flex items-center gap-1">
+                                <span className={`h-2.5 w-2.5 rounded-full border ${getElementDotStyle(el)}`} />
+                                <span>{el}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    <p className="whitespace-pre-line rounded-lg bg-slate-950/80 p-2.5 leading-relaxed text-slate-200">
+                      {inspectedTarget.card.text || 'ไม่มีข้อความเอฟเฟกต์'}
+                    </p>
+
+                    {inspectedTarget.attachedCommand && (
+                      <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-950/20 p-2 text-[11px]">
+                        <div className="flex items-center justify-between gap-2 font-semibold text-amber-300">
+                          <span className="truncate">CMD: {inspectedTarget.attachedCommand.name}</span>
+                          <span className="shrink-0">+{inspectedTarget.attachedCommand.points ?? 1}</span>
+                        </div>
+                        <p className="whitespace-pre-line leading-relaxed text-slate-200">
+                          {inspectedTarget.attachedCommand.text || 'ไม่มีข้อความความสามารถ Command'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed text-slate-400">
+                ชี้หรือคลิกการ์ดบนมือ / สนามเรา / สนามคู่แข่งได้ตลอดเวลา (ไม่จำกัดเจ้าของเทิร์น)
+              </p>
+            )}
+          </aside>
+        </div>
       </div>
 
       <GameModals

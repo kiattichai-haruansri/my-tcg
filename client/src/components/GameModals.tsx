@@ -59,10 +59,22 @@ export function GameModals({
   onSubmitPending,
 }: GameModalsProps) {
   const [pickedSlots, setPickedSlots] = useState<{ ownerId: string; slotIndex: number }[]>([]);
+  const [pickedCardIds, setPickedCardIds] = useState<string[]>([]);
   const [submittingSkill, setSubmittingSkill] = useState(false);
 
   const me = state.players[state.activePlayerId];
   const pending = state.pendingAction;
+
+  const handlePendingResolve = async (answer: PendingAnswer) => {
+    setPickedSlots([]);
+    setPickedCardIds([]);
+    await onSubmitPending(answer);
+  };
+
+  useEffect(() => {
+    setPickedSlots([]);
+    setPickedCardIds([]);
+  }, [state.pendingAction?.id, state.pendingAction?.type, state.pendingAction?.reason, state.pendingAction?.playerId]);
 
   const pendingObj = pending as {
     cardId?: string;
@@ -81,11 +93,6 @@ export function GameModals({
   const previewCard = pendingObj?.card
     ? { ...catalogCard, ...pendingObj.card }
     : catalogCard;
-
-  const handlePendingResolve = async (answer: PendingAnswer) => {
-    setPickedSlots([]);
-    await onSubmitPending(answer);
-  };
 
   useEffect(() => {
     setPickedSlots([]);
@@ -224,20 +231,65 @@ export function GameModals({
               )
             )}
 
-            {state.pendingAction.type === 'SELECT_CARD' && (
-              <div className="flex flex-wrap gap-2.5">
-                {state.pendingAction.options.map((opt) => (
-                  <button
-                    key={opt.instanceId}
-                    onClick={() => handlePendingResolve({ cardInstanceIds: [opt.instanceId] })}
-                    className={`w-44 cursor-pointer rounded-lg border-2 bg-slate-800 p-2.5 text-left ${opt.color ? COLOR_STYLES[opt.color] : 'border-slate-600'}`}
-                  >
-                    <div className="text-xs font-bold text-white">{opt.name}</div>
-                    <p className="mt-1 text-[10px] text-slate-200">{opt.text}</p>
-                  </button>
-                ))}
-              </div>
-            )}
+            {state.pendingAction.type === 'SELECT_CARD' && (() => {
+              const action = state.pendingAction;
+              const minSelect = action.minSelect ?? 1;
+              const maxSelect = action.maxSelect ?? 1;
+              const isMulti = maxSelect > 1;
+              const canConfirm =
+                pickedCardIds.length >= minSelect && pickedCardIds.length <= maxSelect;
+
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2.5">
+                    {action.options.map((opt) => {
+                      const selected = pickedCardIds.includes(opt.instanceId);
+                      return (
+                        <button
+                          key={opt.instanceId}
+                          type="button"
+                          onClick={() => {
+                            if (!isMulti) {
+                              void handlePendingResolve({ cardInstanceIds: [opt.instanceId] });
+                              return;
+                            }
+                            setPickedCardIds((prev) => {
+                              if (prev.includes(opt.instanceId)) {
+                                return prev.filter((id) => id !== opt.instanceId);
+                              }
+                              if (prev.length >= maxSelect) return prev;
+                              return [...prev, opt.instanceId];
+                            });
+                          }}
+                          className={`w-44 cursor-pointer rounded-lg border-2 p-2.5 text-left transition ${selected
+                              ? 'border-cyan-400 bg-cyan-950/60 ring-2 ring-cyan-400/70'
+                              : `${opt.color ? COLOR_STYLES[opt.color] : 'border-slate-600'} bg-slate-800`
+                            }`}
+                        >
+                          <div className="text-xs font-bold text-white">{opt.name}</div>
+                          <p className="mt-1 text-[10px] text-slate-200">{opt.text}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isMulti && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!canConfirm}
+                        onClick={() =>
+                          void handlePendingResolve({ cardInstanceIds: pickedCardIds })
+                        }
+                        className="cursor-pointer rounded bg-cyan-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                      >
+                        ยืนยัน (เลือกแล้ว {pickedCardIds.length}/{maxSelect} ใบ)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {state.pendingAction.type === 'SELECT_SLOTS' && (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">

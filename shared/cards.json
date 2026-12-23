@@ -128,15 +128,31 @@
     "points": 5,
     "count": 2,
     "isTrigger": true,
-    "text": "Trigger: ได้รับ 5 แต้ม และตัดจบเทิร์นทันที"
+    "text": "Trigger: ได้รับ 5 แต้ม และจบเทิร์นทันที"
+  },
+  {
+    "id": "CMD_TRIG_02",
+    "name": "Trigger Command ล้างสนาม Cmd",
+    "type": "Command",
+    "color": "White",
+    "cost": 0,
+    "points": 3,
+    "isTrigger": true,
+    "activatable": false,
+    "count": 2,
+    "text": "Trigger: ถอด Command ของฝั่งตรงข้ามทั้งหมด และจบเทิร์นทันที"
   },
   {
     "id": "CHAR_01",
     "name": "Char Vanilla A",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Red"],
-    "weaknesses": ["Blue"],
+    "attackElements": [
+      "Red"
+    ],
+    "weaknesses": [
+      "Blue"
+    ],
     "cost": 0,
     "count": 3,
     "text": "ไม่มีความสามารถ"
@@ -146,8 +162,12 @@
     "name": "Char Vanilla B",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Blue"],
-    "weaknesses": ["Green"],
+    "attackElements": [
+      "Blue"
+    ],
+    "weaknesses": [
+      "Green"
+    ],
     "cost": 0,
     "count": 3,
     "text": "ไม่มีความสามารถ"
@@ -157,8 +177,13 @@
     "name": "Char Looter (D1/D1)",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Blue", "Yellow"],
-    "weaknesses": ["Green"],
+    "attackElements": [
+      "Blue",
+      "Yellow"
+    ],
+    "weaknesses": [
+      "Green"
+    ],
     "cost": 0,
     "count": 2,
     "text": "เมื่อลง จั่ว 1 ทิ้ง 1"
@@ -168,8 +193,12 @@
     "name": "Char Recover Cmd",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Green"],
-    "weaknesses": ["Red"],
+    "attackElements": [
+      "Green"
+    ],
+    "weaknesses": [
+      "Red"
+    ],
     "cost": 0,
     "count": 2,
     "text": "เมื่อ Command ที่ติดตั้งยูนิทนี้ถูกส่งลงดรอป สามารถทิ้งการ์ดในมือ 1 ใบเพื่อนำกลับมาติดตั้งยูนิทใบนี้ได้"
@@ -179,8 +208,13 @@
     "name": "Char Swapper",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Green", "Purple"],
-    "weaknesses": ["Red"],
+    "attackElements": [
+      "Green",
+      "Purple"
+    ],
+    "weaknesses": [
+      "Red"
+    ],
     "cost": 0,
     "count": 2,
     "text": "เมื่อลง สลับตำแหน่ง Character ตัวอื่นของเรา (Command ไม่ตาม)"
@@ -190,8 +224,13 @@
     "name": "Char Bodyguard",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Yellow"],
-    "weaknesses": ["Purple", "Red"],
+    "attackElements": [
+      "Yellow"
+    ],
+    "weaknesses": [
+      "Purple",
+      "Red"
+    ],
     "cost": 0,
     "count": 2,
     "text": "พาสซีฟ เมื่อยูนิทที่อยู่ติดกันถูกโจมตี สามารถทิ้งการ์ดในมือ 2 ใบ เพื่อย้ายมาที่ตัวนี้ได้"
@@ -201,8 +240,12 @@
     "name": "Char Inheritor",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Purple"],
-    "weaknesses": ["Yellow"],
+    "attackElements": [
+      "Purple"
+    ],
+    "weaknesses": [
+      "Yellow"
+    ],
     "cost": 0,
     "count": 2,
     "text": "พาสซีฟ เมื่อถูกลงทับ จั่ว 1"
@@ -212,8 +255,13 @@
     "name": "Char Rest Scorer",
     "type": "Character",
     "color": "White",
-    "attackElements": ["Red", "Yellow"],
-    "weaknesses": ["Blue"],
+    "attackElements": [
+      "Red",
+      "Yellow"
+    ],
+    "weaknesses": [
+      "Blue"
+    ],
     "cost": 0,
     "count": 2,
     "text": "พาสซีฟ ในเทิร์นเรา เมื่อยูนิทนี้อยู่ในสถานะ Rest จบเทิร์น ได้รับ 1 แต้ม"
@@ -315,7 +363,7 @@
     "color": "White",
     "cost": 1,
     "count": 2,
-    "text": "เทิร์นฝั่งตรงข้าม ใช้เมื่อถูกโจมตี Stand Character ที่ติด Rest ของเรา 1 ตัว"
+    "text": "Stand Character ที่ติด Rest ของเรา 1 ตัว"
   },
   {
     "id": "SKL_12",

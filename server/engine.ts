@@ -13,6 +13,7 @@ import {
     onCharacterPlay,
     onCommandActivate,
     onCommandPlay,
+    onCommandTrigger,
     onEndTurnUnit,
     onSkillPlay,
     onUnitRest,
@@ -115,56 +116,56 @@ export function drawCard(state: GameState, playerId: string, count = 1) {
     }
 }
 
-export function startMulligan(state: GameState, handSize = 4) {
-  state.mulliganDone = { P1: false, P2: false };
-  state.phase = 'MULLIGAN' as any; // หรือเก็บแยกใน state.mulliganPhase = true
-  state.logs.push('เริ่มเฟสเปลี่ยนมือเริ่มต้น (Mulligan)');
+export function startMulligan(state: GameState, _handSize = 4) {
+    state.mulliganDone = { P1: false, P2: false };
+    state.phase = 'MULLIGAN' as any;
+    state.logs.push('เริ่มเฟสเปลี่ยนมือเริ่มต้น (Mulligan)');
 }
 
 export function resolveMulligan(
-  state: GameState,
-  playerId: 'P1' | 'P2',
-  discardInstanceIds: string[],
-  handSize = 4
+    state: GameState,
+    playerId: 'P1' | 'P2',
+    discardInstanceIds: string[],
+    handSize = 4
 ) {
-  const player = state.players[playerId];
-  if (!player) return;
+    const player = state.players[playerId];
+    if (!player) return;
 
-  const uniqueIds = new Set(discardInstanceIds);
-  const kept: CardInstance[] = [];
-  const returned: CardInstance[] = [];
+    const uniqueIds = new Set(discardInstanceIds);
+    const kept: CardInstance[] = [];
+    const returned: CardInstance[] = [];
 
-  for (const card of player.hand) {
-    if (uniqueIds.has(card.instanceId)) returned.push(card);
-    else kept.push(card);
-  }
-
-  if (returned.length > 0) {
-    player.mainDeck.push(...returned);
-    // สับกองใหม่
-    for (let i = player.mainDeck.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [player.mainDeck[i], player.mainDeck[j]] = [player.mainDeck[j]!, player.mainDeck[i]!];
+    for (const card of player.hand) {
+        if (uniqueIds.has(card.instanceId)) returned.push(card);
+        else kept.push(card);
     }
-  }
 
-  const needDraw = Math.max(0, handSize - kept.length);
-  const drawn: CardInstance[] = [];
-  for (let i = 0; i < needDraw; i++) {
-    const next = player.mainDeck.pop(); // ใช้ด้านเดียวกับ drawCard ใน engine.ts
-    if (next) drawn.push(next);
-  }
+    if (returned.length > 0) {
+        player.mainDeck.push(...returned);
+        player.mainDeck = shuffle(player.mainDeck);
+    }
 
-  player.hand = [...kept, ...drawn];
-  state.mulliganDone = { ...(state.mulliganDone ?? {}), [playerId]: true };
-  state.logs.push(`${playerId} เปลี่ยนมือ ${returned.length} ใบ`);
+    const needDraw = Math.max(0, handSize - kept.length);
+    const drawn: CardInstance[] = [];
+    for (let i = 0; i < needDraw; i++) {
+        const next = player.mainDeck.pop();
+        if (next) drawn.push(next);
+    }
 
-  if (state.mulliganDone.P1 && state.mulliganDone.P2 && state.firstPlayerId) {
-    state.setupPhase = 'DONE';
-    state.phase = 'MAIN';
-    state.activePlayerId = state.firstPlayerId;
-    state.logs.push('จบเฟส Mulligan — เข้าสู่ Turn 1 (P1 MAIN)');
-  }
+    player.hand = [...kept, ...drawn];
+    state.mulliganDone = { ...(state.mulliganDone ?? {}), [playerId]: true };
+    state.logs.push(`${playerId} เปลี่ยนมือ ${returned.length} ใบ`);
+
+    if (state.mulliganDone.P1 && state.mulliganDone.P2 && state.firstPlayerId) {
+        state.setupPhase = 'DONE';
+        state.phase = 'MAIN';
+        state.activePlayerId = state.firstPlayerId;
+        state.players[state.firstPlayerId]!.turnCount = Math.max(
+            1,
+            state.players[state.firstPlayerId]!.turnCount
+        );
+        state.logs.push(`จบเฟส Mulligan — เข้าสู่ Turn 1 (${state.firstPlayerId} MAIN)`);
+    }
 }
 
 function popTopCommand(state: GameState, player: PlayerState): CardInstance | null {
@@ -178,6 +179,40 @@ function popTopCommand(state: GameState, player: PlayerState): CardInstance | nu
         state.logs.push(`[${player.id}] ♻️ Command Deck หมด! สับสุสาน Command กลับเป็นกองใหม่`);
     }
     return player.commandDeck.pop() ?? null;
+}
+
+function resolveTriggeredCommand(
+    state: GameState,
+    player: PlayerState,
+    unit: UnitOnField,
+    slotIndex: number,
+    cmd: CardInstance
+): boolean {
+    const trigPoints = cmd.card.points ?? 5;
+    player.score += trigPoints;
+    player.commandDiscard.push(cmd);
+    unit.attachedCommand = null;
+
+    const handledCustom = onCommandTrigger[cmd.card.id]?.({
+        state,
+        playerId: player.id,
+        slotIndex,
+        card: cmd,
+        popTopCommand: () => popTopCommand(state, player),
+        endTurn: () => {
+            if (!checkWinner(state, player)) switchTurn(state, player.id);
+        },
+    });
+
+    if (handledCustom) {
+        return true;
+    }
+
+    state.logs.push(
+        `[${player.id}] ⚡ TRIGGER! "${cmd.card.name}" ได้ +${trigPoints} แต้มทันที (รวม ${player.score}/${player.targetScore}) → หลุดลง Command Drop และตัดจบเทิร์น!`
+    );
+    if (!checkWinner(state, player)) switchTurn(state, player.id);
+    return true;
 }
 
 function validateCharacterSlot(
@@ -287,14 +322,7 @@ function executePlayCard(
         });
 
         if (newCmd?.card.isTrigger) {
-            const trigPoints = newCmd.card.points ?? 5;
-            player.score += trigPoints;
-            player.commandDiscard.push(newCmd);
-            unit.attachedCommand = null;
-            state.logs.push(
-                `[${playerId}] ⚡ TRIGGER! "${newCmd.card.name}" ได้ +${trigPoints} แต้มทันที (รวม ${player.score}/${player.targetScore}) → หลุดลง Command Drop และตัดจบเทิร์น!`
-            );
-            if (!checkWinner(state, player)) switchTurn(state, playerId);
+            resolveTriggeredCommand(state, player, unit, targetSlot, newCmd);
             return;
         }
 
@@ -335,7 +363,6 @@ export function playCard(
     if (idx === -1) return;
     const targetCard = player.hand[idx]!;
 
-    // เช็กเงื่อนไขช่องของ Character ก่อนเสมอ จะได้ไม่เสีย Cost ฟรีถ้าลงไม่ได้
     if (targetCard.card.type === 'Character') {
         const check = validateCharacterSlot(state, player, slotIndex);
         if (!check.ok) return;
@@ -398,7 +425,9 @@ export function resolvePendingAction(
     }
 
     const player = state.players[playerId];
-    const selectedIds = answer.cardInstanceIds ?? [];
+    const selectedIds = Array.from(new Set(answer.cardInstanceIds ?? [])).filter(
+        (id) => id !== job.instanceId
+    );
     if (!player || selectedIds.length !== job.cost) {
         state.logs.push(`[${playerId}] จำนวนการ์ดที่เลือกทิ้งไม่ตรงกับ Cost (${job.cost} ใบ)`);
         return;
@@ -406,7 +435,6 @@ export function resolvePendingAction(
 
     const discardedNames: string[] = [];
     for (const id of selectedIds) {
-        if (id === job.instanceId) continue;
         const handIdx = player.hand.findIndex((c) => c.instanceId === id);
         if (handIdx !== -1) {
             const [removed] = player.hand.splice(handIdx, 1);
@@ -448,6 +476,14 @@ export function toggleRest(state: GameState, playerId: string, slotIndex: number
             slotIndex,
             card: unit.attachedCommand,
             popTopCommand: () => popTopCommand(state, player),
+            endTurn: () => {
+                if (!checkWinner(state, player)) switchTurn(state, playerId);
+            },
+            resolveTrigger: (targetSlot, revealedCmd) => {
+                const targetUnit = player.slots[targetSlot];
+                if (!targetUnit) return false;
+                return resolveTriggeredCommand(state, player, targetUnit, targetSlot, revealedCmd);
+            },
         });
     }
 }
@@ -485,14 +521,7 @@ export function replaceCommand(
     );
 
     if (newCmd?.card.isTrigger) {
-        const trigPoints = newCmd.card.points ?? 5;
-        player.score += trigPoints;
-        player.commandDiscard.push(newCmd);
-        unit.attachedCommand = null;
-        state.logs.push(
-            `[${playerId}] ⚡ TRIGGER! "${newCmd.card.name}" ได้ +${trigPoints} แต้มทันที → หลุดลง Command Drop และตัดจบเทิร์น!`
-        );
-        if (!checkWinner(state, player)) switchTurn(state, playerId);
+        resolveTriggeredCommand(state, player, unit, slotIndex, newCmd);
         return;
     }
 
@@ -501,15 +530,31 @@ export function replaceCommand(
 
 export function activateCommand(state: GameState, playerId: string, slotIndex: number) {
     if (state.winnerId || state.pendingAction) return;
-    if (state.phase !== 'MAIN' || state.activePlayerId !== playerId) return;
+    if (state.activePlayerId !== playerId) {
+        state.logs.push(`[${playerId}] สั่งใช้ Command ได้เฉพาะในเทิร์นของตัวเอง`);
+        return;
+    }
+    if (state.phase !== 'MAIN') {
+        state.logs.push(`[${playerId}] สั่งใช้ Command ได้เฉพาะใน MAIN Phase เท่านั้น`);
+        return;
+    }
 
     const player = state.players[playerId];
     const unit = player?.slots[slotIndex];
-    if (!player || !unit || !unit.attachedCommand || unit.usedCmdThisTurn) return;
+    if (!player || !unit || !unit.attachedCommand) return;
+
+    if (unit.usedCmdThisTurn) {
+        state.logs.push(`[${playerId}] Command ในช่อง ${slotIndex + 1} ถูกใช้ไปแล้วในเทิร์นนี้`);
+        return;
+    }
 
     const cmd = unit.attachedCommand;
     const handler = onCommandActivate[cmd.card.id];
-    if (!handler) return;
+    if (!handler) {
+        state.logs.push(`[${playerId}] ${cmd.card.id} ไม่มีเอฟเฟกต์ Activate ในระบบ`);
+        return;
+    }
+
     if (cmd.card.id === 'CMD_10' && unit.isRest) {
         state.logs.push(`[${playerId}] CMD_10: ต้องให้ตัวละครยืน (Stand) ก่อนสั่งใช้`);
         return;
@@ -522,6 +567,14 @@ export function activateCommand(state: GameState, playerId: string, slotIndex: n
         slotIndex,
         card: cmd,
         popTopCommand: () => popTopCommand(state, player),
+        endTurn: () => {
+            if (!checkWinner(state, player)) switchTurn(state, playerId);
+        },
+        resolveTrigger: (targetSlot, revealedCmd) => {
+            const targetUnit = player.slots[targetSlot];
+            if (!targetUnit) return false;
+            return resolveTriggeredCommand(state, player, targetUnit, targetSlot, revealedCmd);
+        },
     });
 }
 
@@ -626,7 +679,8 @@ function switchTurn(state: GameState, currentPlayerId: string) {
     nextPlayer.turnCount += 1;
     state.phase = 'START';
 
-    for (const unit of nextPlayer.slots) {
+    for (let slotIndex = 0; slotIndex < nextPlayer.slots.length; slotIndex++) {
+        const unit = nextPlayer.slots[slotIndex];
         if (!unit) continue;
         unit.isRest = false;
         unit.usedCmdThisTurn = false;
@@ -639,6 +693,16 @@ function switchTurn(state: GameState, currentPlayerId: string) {
                 state.logs.push(
                     `[${nextPlayer.id}] เริ่มเทิร์น: ติด Command "${nextCmd.card.name}" ให้ ${unit.character.card.name}`
                 );
+                if (nextCmd.card.isTrigger) {
+                    resolveTriggeredCommand(state, nextPlayer, unit, slotIndex, nextCmd);
+                    return;
+                }
+                onCommandPlay[nextCmd.card.id]?.({
+                    state,
+                    playerId: nextPlayer.id,
+                    slotIndex,
+                    card: nextCmd,
+                });
             }
         }
     }

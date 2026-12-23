@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import rawCardsJson from '../../../shared/cards.json';
-import type { BaseCard, CardType } from '../../../shared/types';
+import type { BaseCard, CardType, ElementColor } from '../../../shared/types';
 import {
   countCopies,
   deleteDeck,
@@ -68,12 +68,21 @@ export function DeckBuilderModal({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DeckDefinition>(() => createEmptyDeck());
   const [filterType, setFilterType] = useState<'ALL' | CardType>('ALL');
+  const [filterColor, setFilterColor] = useState<'ALL' | ElementColor>('ALL');
+  const [onlyTrigger, setOnlyTrigger] = useState(false);
+  const [onlyActivatable, setOnlyActivatable] = useState(false);
   const [search, setSearch] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [showJsonBox, setShowJsonBox] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
-  
+  const [exactCost, setExactCost] = useState<number | null>(null);
+
+  const colorOptions = useMemo(() => {
+    const keys = Object.keys(COLOR_STYLES) as ElementColor[];
+    const fromCatalog = resolvedCatalog.map((c) => c.color).filter(Boolean);
+    return Array.from(new Set<ElementColor>([...keys, ...fromCatalog]));
+  }, [resolvedCatalog]);
 
   useEffect(() => {
     if (!open) return;
@@ -100,14 +109,40 @@ export function DeckBuilderModal({
     const q = search.trim().toLowerCase();
     return resolvedCatalog.filter((c) => {
       if (filterType !== 'ALL' && c.type !== filterType) return false;
+      if (filterColor !== 'ALL' && c.color !== filterColor) return false;
+      if (exactCost !== null && c.cost !== exactCost) return false;
+      if (onlyTrigger && !c.isTrigger) return false;
+      if (onlyActivatable && !c.activatable) return false;
       if (!q) return true;
+      const atk = c.attackElements?.join(' ') ?? '';
+      const weak = c.weaknesses?.join(' ') ?? '';
       return (
         c.id.toLowerCase().includes(q) ||
         c.name.toLowerCase().includes(q) ||
-        c.text.toLowerCase().includes(q)
+        c.text.toLowerCase().includes(q) ||
+        String(c.color).toLowerCase().includes(q) ||
+        atk.toLowerCase().includes(q) ||
+        weak.toLowerCase().includes(q)
       );
     });
-  }, [resolvedCatalog, filterType, search]);
+  }, [resolvedCatalog, filterType, filterColor, exactCost, onlyTrigger, onlyActivatable, search]);
+
+  const hasActiveFilter =
+    filterType !== 'ALL' ||
+    filterColor !== 'ALL' ||
+    exactCost !== null ||
+    onlyTrigger ||
+    onlyActivatable ||
+    search.trim().length > 0;
+
+  const resetFilters = () => {
+    setFilterType('ALL');
+    setFilterColor('ALL');
+    setExactCost(null);
+    setOnlyTrigger(false);
+    setOnlyActivatable(false);
+    setSearch('');
+  };
 
   const mainCounts = useMemo(() => countCopies(draft.mainDeckIds), [draft.mainDeckIds]);
   const cmdCounts = useMemo(() => countCopies(draft.commandDeckIds), [draft.commandDeckIds]);
@@ -169,7 +204,6 @@ export function DeckBuilderModal({
     const mainPool = resolvedCatalog.filter((c) => c.type !== 'Command');
     const cmdPool = resolvedCatalog.filter((c) => c.type === 'Command');
 
-    // นับ Trigger ที่มีอยู่แล้วในทั้งสองกอง
     let triggerCount = [...nextMain, ...nextCmd].filter(
       (id) => byId.get(id)?.isTrigger
     ).length;
@@ -185,7 +219,6 @@ export function DeckBuilderModal({
         let added = false;
         for (const card of pool) {
           if (target.length >= requiredSize) break;
-          // ถ้าใบนี้เป็น Trigger และครบโควตาแล้ว ให้ข้ามไปใบถัดไป
           if (card.isTrigger && triggerCount >= MAX_TRIGGER_CARDS) continue;
 
           const max = card.count ?? 4;
@@ -193,7 +226,7 @@ export function DeckBuilderModal({
           if (cur < max) {
             target.push(card.id);
             counts[card.id] = cur + 1;
-            if (card.isTrigger) triggerCount += 1; // อัปเดตยอด Trigger
+            if (card.isTrigger) triggerCount += 1;
             added = true;
           }
         }
@@ -329,26 +362,94 @@ export function DeckBuilderModal({
         <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[1.35fr_1fr]">
           {/* ซ้าย: คลังการ์ด */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {(['ALL', 'Character', 'Skill', 'Command'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setFilterType(t)}
-                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium ${filterType === t
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    }`}
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['ALL', 'Character', 'Skill', 'Command'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setFilterType(t)}
+                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium ${filterType === t
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                  >
+                    {t === 'ALL' ? 'ทั้งหมด' : t}
+                  </button>
+                ))}
+                <select
+                  value={exactCost ?? ''}
+                  onChange={(e) =>
+                    setExactCost(e.target.value === '' ? null : Number(e.target.value))
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
                 >
-                  {t === 'ALL' ? 'ทั้งหมด' : t}
-                </button>
-              ))}
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="ค้นหาชื่อ / ID / เอฟเฟกต์..."
-                className="ml-auto min-w-[180px] rounded-lg border border-slate-700 bg-slate-950 px-3 py-1 text-xs text-slate-100"
-              />
+                  <option value="">Cost ทั้งหมด</option>
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      Cost {n}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="ค้นหาชื่อ / ID / ธาตุ / เอฟเฟกต์..."
+                  className="ml-auto min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-100"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setFilterColor('ALL')}
+                    className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-semibold ${filterColor === 'ALL'
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                      : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                      }`}
+                  >
+                    ทุกสี
+                  </button>
+                  {colorOptions.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() =>
+                        setFilterColor((prev) => (prev === color ? 'ALL' : color))
+                      }
+                      className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-semibold ${filterColor === color
+                        ? `${BADGE_STYLES[color] ?? 'bg-amber-500/20 text-amber-200'} ring-1 ring-white/70`
+                        : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                        }`}
+                    >
+                      {color}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyTrigger((v) => !v)}
+                    className={`cursor-pointer rounded-md border px-2 py-0.5 ${onlyTrigger
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                      : 'border-slate-700 bg-slate-800 text-slate-300'
+                      }`}
+                  >
+                    Trigger
+                  </button>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="cursor-pointer rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-300 hover:text-white"
+                    >
+                      ล้าง ({filteredCatalog.length}/{resolvedCatalog.length})
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="grid max-h-[62vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -373,7 +474,7 @@ export function DeckBuilderModal({
                       <div className="flex items-center justify-between gap-1 text-[10px]">
                         <span className="font-mono text-slate-400">{card.id}</span>
                         <span className={`rounded px-1.5 py-0.5 font-semibold ${BADGE_STYLES[card.color]}`}>
-                          {card.type}
+                          {card.color} • {card.type}
                         </span>
                       </div>
                       <div className="mt-1 text-xs font-bold text-white">{card.name}</div>
@@ -424,6 +525,11 @@ export function DeckBuilderModal({
                   </div>
                 );
               })}
+              {filteredCatalog.length === 0 && (
+                <div className="col-span-full rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
+                  ไม่พบการ์ดที่ตรงกับตัวกรอง
+                </div>
+              )}
             </div>
           </div>
 
@@ -437,7 +543,7 @@ export function DeckBuilderModal({
                     <span className="font-mono text-[10px] text-slate-400">({inspectedCard.id})</span>
                   </span>
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200">
-                    {inspectedCard.type} • Cost {inspectedCard.cost}
+                    {inspectedCard.color} • {inspectedCard.type} • Cost {inspectedCard.cost}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-slate-300">

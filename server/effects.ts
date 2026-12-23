@@ -14,6 +14,8 @@ export type EffectContext = {
     slotIndex?: number;
     card?: CardInstance;
     popTopCommand?: () => CardInstance | null;
+    endTurn?: () => void;
+    resolveTrigger?: (slotIndex: number, cmd: CardInstance) => boolean;
 };
 
 // เก็บ callback ที่รอคำตอบจากผู้เล่น (ไม่ถูกส่งไปฝั่ง Client)
@@ -126,6 +128,101 @@ function discardHandById(state: GameState, playerId: string, instanceId: string)
     return removed ?? null;
 }
 
+function clearOpponentCommandsAndEndTurn({ state, playerId, card, endTurn }: EffectContext): boolean {
+    const oppId = Object.keys(state.players).find((id) => id !== playerId);
+    const opp = oppId ? state.players[oppId] : undefined;
+    if (!oppId || !opp) return false;
+
+    const droppedCommands: { slotIndex: number; cmd: CardInstance }[] = [];
+    opp.slots.forEach((unit, slotIndex) => {
+        if (!unit?.attachedCommand) return;
+        const cmd = unit.attachedCommand;
+        opp.commandDiscard.push(cmd);
+        unit.attachedCommand = null;
+        droppedCommands.push({ slotIndex, cmd });
+    });
+
+    const label = card ? `${card.card.id} (${card.card.name})` : 'Trigger ล้าง Command';
+    state.logs.push(
+        `[${playerId}] 💥 ${label} ทำงาน: ถอด Command ของ ${oppId} ${droppedCommands.length} ใบลงดรอป และบังคับจบเทิร์น`
+    );
+
+    for (const { slotIndex, cmd } of droppedCommands) {
+        onCommandDrop[cmd.card.id]?.({
+            state,
+            playerId: oppId,
+            slotIndex,
+            card: cmd,
+        });
+        const stillAlive = opp.slots[slotIndex];
+        if (stillAlive && !state.pendingAction) {
+            onUnitCommandDropped[stillAlive.character.card.id]?.({
+                state,
+                playerId: oppId,
+                slotIndex,
+                card: cmd,
+            });
+        }
+    }
+
+    if (endTurn) {
+        endTurn();
+    } else {
+        state.phase = 'END';
+    }
+    return true;
+}
+
+function applyRevealedCommand(
+    ctx: EffectContext,
+    slotIndex: number,
+    newCmd: CardInstance | null
+) {
+    if (!newCmd) return;
+    const { state, playerId, popTopCommand, endTurn, resolveTrigger } = ctx;
+
+    if (newCmd.card.isTrigger) {
+        if (resolveTrigger) {
+            resolveTrigger(slotIndex, newCmd);
+            return;
+        }
+        // Fallback กรณีไม่ได้ส่ง resolveTrigger มา
+        const player = state.players[playerId];
+        const unit = player?.slots[slotIndex];
+        if (!player || !unit) return;
+        const trigPoints = newCmd.card.points ?? 5;
+        player.score += trigPoints;
+        player.commandDiscard.push(newCmd);
+        unit.attachedCommand = null;
+        const handled = onCommandTrigger[newCmd.card.id]?.({
+            state,
+            playerId,
+            slotIndex,
+            card: newCmd,
+            popTopCommand,
+            endTurn,
+        });
+        if (!handled) {
+            state.logs.push(
+                `[${playerId}] ⚡ TRIGGER! "${newCmd.card.name}" ได้ +${trigPoints} แต้มทันที (รวม ${player.score}/${player.targetScore}) → หลุดลง Command Drop และตัดจบเทิร์น!`
+            );
+            if (endTurn) endTurn();
+            else state.phase = 'END';
+        }
+        return;
+    }
+
+    onCommandPlay[newCmd.card.id]?.({
+        state,
+        playerId,
+        slotIndex,
+        card: newCmd,
+        popTopCommand,
+        endTurn,
+        resolveTrigger,
+    });
+}
+
 // ---------- รายชื่อ Command ที่กดใช้ได้ใน MAIN Phase ----------
 export const ACTIVATABLE_COMMANDS = new Set(['CMD_08', 'CMD_09', 'CMD_10']);
 
@@ -141,6 +238,11 @@ export const onCommandPlay: Record<string, (ctx: EffectContext) => void> = {
         drawCards(state, playerId, 1);
         state.logs.push(`[${playerId}] ✨ CMD_05 ทำงาน: จั่วการ์ด 1 ใบ`);
     },
+};
+
+// 1b. เมื่อ Trigger Command ทำงาน (คืน true ถ้าบังคับจบเทิร์นแล้ว)
+export const onCommandTrigger: Record<string, (ctx: EffectContext) => boolean | void> = {
+    CMD_TRIG_02: (ctx) => clearOpponentCommandsAndEndTurn(ctx),
 };
 
 // 2. เมื่อ Command ถูกส่งลงดรอป
@@ -243,7 +345,8 @@ export const onUnitCommandDropped: Record<string, (ctx: EffectContext) => void> 
 
 // 4. เมื่อยูนิตเข้าสู่สถานะ Rest (เช่น CMD_03)
 export const onUnitRest: Record<string, (ctx: EffectContext) => void> = {
-    CMD_03: ({ state, playerId, slotIndex, popTopCommand }) => {
+    CMD_03: (ctx) => {
+        const { state, playerId, slotIndex, popTopCommand } = ctx;
         if (slotIndex === undefined || !popTopCommand) return;
         const player = state.players[playerId];
         const unit = player?.slots[slotIndex];
@@ -256,9 +359,9 @@ export const onUnitRest: Record<string, (ctx: EffectContext) => void> = {
 
         state.logs.push(
             `[${playerId}] ✨ CMD_03 ทำงาน: ติด Rest → ส่ง "${oldCmd.card.name}" ลงดรอป` +
-                (newCmd ? ` และเปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
+            (newCmd ? ` และเปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
         );
-        if (newCmd) onCommandPlay[newCmd.card.id]?.({ state, playerId, slotIndex, card: newCmd });
+        applyRevealedCommand(ctx, slotIndex, newCmd);
     },
 };
 
@@ -622,7 +725,7 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
                 player.mainDeck.push(keepCard);
                 state.logs.push(
                     `[${playerId}] SKL_12: เก็บ "${keepCard.card.name}" ไว้บนสุด` +
-                        (millCard ? ` และทิ้ง "${millCard.card.name}" ลงสุสาน` : '')
+                    (millCard ? ` และทิ้ง "${millCard.card.name}" ลงสุสาน` : '')
                 );
             }
         );
@@ -648,10 +751,11 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
                 reason: 'CMD_08: ใบบนสุดของ Command Deck คือการ์ดใบนี้',
                 card: toCardOption(topCard),
             },
-            () => {}
+            () => { }
         );
     },
-    CMD_09: ({ state, playerId, popTopCommand }) => {
+    CMD_09: (ctx) => {
+        const { state, playerId, popTopCommand } = ctx;
         if (!popTopCommand) return;
         const opts = getSlotOptions(
             state,
@@ -683,16 +787,9 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
                 unit.attachedCommand = newCmd;
                 state.logs.push(
                     `[${playerId}] CMD_09: ส่ง "${oldCmd.card.name}" ลงดรอป` +
-                        (newCmd ? ` → เปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
+                    (newCmd ? ` → เปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
                 );
-                if (newCmd) {
-                    onCommandPlay[newCmd.card.id]?.({
-                        state,
-                        playerId,
-                        slotIndex: picked.slotIndex,
-                        card: newCmd,
-                    });
-                }
+                applyRevealedCommand(ctx, picked.slotIndex, newCmd);
             }
         );
     },

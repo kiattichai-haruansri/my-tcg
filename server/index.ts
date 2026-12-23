@@ -46,6 +46,28 @@ function shuffleArray<T>(arr: T[]): T[] {
     return copy;
 }
 
+const handleActivateCmd = ({ params, body, set }: { params: { roomId: string }; body: unknown; set: { status?: number | string } }) => {
+    const { token, slotIndex } = (body ?? {}) as { token?: string; slotIndex?: number };
+    const auth = getAuthorizedRoom(params.roomId, token);
+    if (!auth) {
+        set.status = 401;
+        return { error: 'Unauthorized' };
+    }
+    const setupBlock = ensureSetupCompleted(auth.room, set);
+    if (setupBlock) return setupBlock;
+    if (auth.room.state.activePlayerId !== auth.viewerId) {
+        set.status = 403;
+        return { error: 'ไม่ใช่เทิร์นของคุณ' };
+    }
+    if (typeof slotIndex !== 'number' || !Number.isInteger(slotIndex)) {
+        set.status = 400;
+        return { error: 'slotIndex ไม่ถูกต้อง' };
+    }
+    activateCommand(auth.room.state, auth.viewerId, slotIndex);
+    broadcastRoom(auth.room);
+    return sanitizeStateForViewer(auth.room.state, auth.viewerId);
+};
+
 function buildDeckFromIds(
     ids: string[] | undefined,
     catalog: Map<string, CatalogCard>,
@@ -644,23 +666,8 @@ const app = new Elysia()
         scheduleTutorialP2(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    .post('/rooms/:roomId/cmd/activate', ({ params, body, set }) => {
-        const { token, slotIndex } = body as { token: string; slotIndex: number };
-        const auth = getAuthorizedRoom(params.roomId, token);
-        if (!auth) {
-            set.status = 401;
-            return { error: 'Unauthorized' };
-        }
-        const setupBlock = ensureSetupCompleted(auth.room, set);
-        if (setupBlock) return setupBlock;
-        if (auth.room.state.activePlayerId !== auth.viewerId) {
-            set.status = 403;
-            return { error: 'ไม่ใช่เทิร์นของคุณ' };
-        }
-        activateCommand(auth.room.state, auth.viewerId, slotIndex);
-        broadcastRoom(auth.room);
-        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
-    })
+    .post('/rooms/:roomId/cmd/activate', handleActivateCmd)
+    .post('/rooms/:roomId/unit/activate-command', handleActivateCmd)
     .post('/rooms/:roomId/hand/discard', ({ params, body, set }) => {
         const { token, instanceId } = body as { token: string; instanceId: string };
         const auth = getAuthorizedRoom(params.roomId, token);

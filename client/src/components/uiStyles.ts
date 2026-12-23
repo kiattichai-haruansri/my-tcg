@@ -18,9 +18,65 @@ export const BADGE_STYLES: Record<ElementColor, string> = {
   White: 'bg-slate-200/20 text-slate-100',
 };
 
+export const ELEMENT_DOT_STYLES: Record<ElementColor, string> = {
+  Red: 'bg-red-500 border-red-200',
+  Blue: 'bg-blue-500 border-blue-200',
+  Green: 'bg-emerald-500 border-emerald-200',
+  Yellow: 'bg-amber-400 border-amber-100',
+  Purple: 'bg-purple-500 border-purple-200',
+  White: 'bg-slate-200 border-slate-50',
+};
+
 export const ACTIVATABLE_IDS = new Set(['CMD_08', 'CMD_09', 'CMD_10']);
 
 export type ViewingPile = {
   title: string;
   cards: CardInstance[];
 } | null;
+
+export interface InspectTarget {
+  card: {
+    id?: string;
+    name: string;
+    type?: string;
+    color?: ElementColor | string;
+    cost?: number;
+    points?: number;
+    attack?: number;
+    defense?: number;
+    text?: string;
+    isTrigger?: boolean;
+    attackElements?: (ElementColor | string)[];
+    weaknesses?: (ElementColor | string)[];
+  };
+  sourceLabel?: string;
+  attachedCommand?: {
+    id?: string;
+    name: string;
+    points?: number;
+    text?: string;
+    isTrigger?: boolean;
+    usedThisTurn?: boolean;
+  } | null;
+}
+
+export function getColorStyle(color?: ElementColor | string): string {
+  if (color && color in COLOR_STYLES) {
+    return COLOR_STYLES[color as ElementColor];
+  }
+  return COLOR_STYLES.White;
+}
+
+export function getBadgeStyle(color?: ElementColor | string): string {
+  if (color && color in BADGE_STYLES) {
+    return BADGE_STYLES[color as ElementColor];
+  }
+  return BADGE_STYLES.White;
+}
+
+export function getElementDotStyle(color?: ElementColor | string): string {
+  if (color && color in ELEMENT_DOT_STYLES) {
+    return ELEMENT_DOT_STYLES[color as ElementColor];
+  }
+  return ELEMENT_DOT_STYLES.White;
+}
