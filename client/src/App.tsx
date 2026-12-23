@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CardInstance, GameState, PendingAnswer } from '../../shared/types';
 import { FieldZone } from './components/FieldZone';
 import { GameModals } from './components/GameModals';
@@ -30,6 +30,49 @@ export default function App() {
   const [showTutorial, setShowTutorial] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [selectedMulliganIds, setSelectedMulliganIds] = useState<string[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  const lastLogCountRef = useRef(0);
+  const toastIdRef = useRef(0);
+
+  useEffect(() => {
+    const logs = state?.logs ?? [];
+    if (logs.length === 0) {
+      lastLogCountRef.current = 0;
+      setToasts([]);
+      return;
+    }
+
+    // กรณี Reset Game หรือเปลี่ยนห้อง (จำนวน log ลดลง)
+    if (logs.length < lastLogCountRef.current) {
+      lastLogCountRef.current = logs.length;
+      setToasts([]);
+      return;
+    }
+
+    // รอบแรกที่เข้าห้อง: จำจำนวนไว้เฉยๆ ไม่ต้องเด้ง log เก่าย้อนหลัง
+    if (lastLogCountRef.current === 0) {
+      lastLogCountRef.current = logs.length;
+      return;
+    }
+
+    if (logs.length > lastLogCountRef.current) {
+      const newLogs = logs.slice(lastLogCountRef.current);
+      lastLogCountRef.current = logs.length;
+
+      newLogs.forEach((text, index) => {
+        const delay = index * 550; // เหลื่อมกัน 0.55 วิ ถ้ามาพร้อมกันหลายบรรทัด
+        const id = ++toastIdRef.current;
+
+        setTimeout(() => {
+          setToasts((prev) => [...prev.slice(-2), { id, text }]); // โชว์พร้อมกันสูงสุด 3 อัน
+
+          setTimeout(() => {
+            setToasts((prev) => prev.filter((t) => t.id !== id));
+          }, 2200); // ค้างไว้ 2.2 วินาทีแล้วหายไป
+        }, delay);
+      });
+    }
+  }, [state?.logs]);
 
   const STORAGE_KEY = 'tcg_room_session';
 
@@ -152,6 +195,8 @@ export default function App() {
     setViewingPile(null);
     setShowLog(false);
     setSelectedMulliganIds([]);
+    lastLogCountRef.current = 0;
+    setToasts([]);
 
     if (currentSession) {
       try {
@@ -202,6 +247,8 @@ export default function App() {
     setReplacingCmdSlot(null);
     setViewingPile(null);
     setSelectedMulliganIds([]);
+    lastLogCountRef.current = 0;
+    setToasts([]);
   };
 
   const handleCardClick = (card: CardInstance) => {
@@ -339,9 +386,27 @@ export default function App() {
 
         {state.setupPhase === 'WAITING_P2' && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-            <div className="rounded-xl border border-slate-700 bg-slate-900 p-6 text-center text-white">
-              <p className="text-lg font-bold">รอผู้เล่นคนที่ 2 เข้าห้อง...</p>
-              <p className="mt-2 text-sm text-slate-400">รหัสห้อง: {session.roomId}</p>
+            <div className="w-full max-w-sm space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-6 text-center text-white">
+              <div>
+                <p className="text-lg font-bold">รอผู้เล่นคนที่ 2 เข้าห้อง...</p>
+                <p className="mt-2 text-sm text-slate-400">รหัสห้อง: {session.roomId}</p>
+              </div>
+              <div className="flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(session.roomId)}
+                  className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-700"
+                >
+                  คัดลอกรหัส
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveRoom()}
+                  className="cursor-pointer rounded-lg border border-rose-500/50 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/70"
+                >
+                  ออกจากห้อง
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -521,6 +586,18 @@ export default function App() {
         onNext={tutorial.nextStep}
         onClose={handleLeaveRoom}
       />
+      {toasts.length > 0 && (
+        <div className="pointer-events-none fixed top-20 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 flex-col items-center gap-2 px-3">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className="w-full rounded-lg border border-cyan-400/50 bg-slate-900/95 px-4 py-2 text-center text-sm font-semibold text-cyan-100 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition-all"
+            >
+              {toast.text}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
