@@ -8,7 +8,7 @@ import type {
     SlotOption,
 } from '../shared/types';
 
-import { effectQueue } from './effectQueue';
+import { runtime } from './runtime';
 
 export type EffectContext = {
     state: GameState;
@@ -21,15 +21,10 @@ export type EffectContext = {
 };
 
 // เก็บ callback ที่รอคำตอบจากผู้เล่น (ไม่ถูกส่งไปฝั่ง Client)
-const pendingResolvers = new Map<string, (answer: PendingAnswer) => void>();
+//const pendingResolvers = new Map<string, (answer: PendingAnswer) => void>();
 
 let promptSeq = 1;
 const nextPromptId = () => `prompt_${promptSeq++}`;
-
-export function clearPendingResolvers() {
-    pendingResolvers.clear();
-    effectQueue.clear();
-}
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
@@ -40,20 +35,20 @@ export function setPendingPrompt(
 ) {
     const id = nextPromptId();
     state.pendingAction = { ...prompt, id } as PendingPrompt;
-    pendingResolvers.set(id, onResolve);
+    runtime(state).resolvers.set(id, onResolve);
 }
 
 export function resolvePendingAction(state: GameState, playerId: string, answer: PendingAnswer) {
     const pending = state.pendingAction;
     if (!pending || pending.playerId !== playerId) return;
 
-    const resolver = pendingResolvers.get(pending.id);
-    pendingResolvers.delete(pending.id);
+    const resolver = runtime(state).resolvers.get(pending.id);
+    runtime(state).resolvers.delete(pending.id);
     state.pendingAction = null;
 
     if (resolver) resolver(answer);
 
-    effectQueue.drain(state);
+    runtime(state).queue.drain(state);
 }
 
 // ---------- Helpers ----------
@@ -111,7 +106,7 @@ function enqueueCommandDropCascade(
 
     const onDrop = onCommandDrop[droppedCmd.card.id];
     if (onDrop) {
-        effectQueue.enqueue(
+        runtime(state).queue.enqueue(
             state,
             {
                 sourceKind: 'ON_LEAVE',
@@ -127,7 +122,7 @@ function enqueueCommandDropCascade(
     if (expectedCharId) {
         const onUnitDrop = onUnitCommandDropped[expectedCharId];
         if (onUnitDrop) {
-            effectQueue.enqueue(
+            runtime(state).queue.enqueue(
                 state,
                 {
                     sourceKind: 'CASCADE',
@@ -155,7 +150,7 @@ export function enqueueEndTurnUnitEffects(state: GameState, playerId: string) {
         const hook = onEndTurnUnit[unit.character.card.id];
         if (!hook) return;
 
-        effectQueue.enqueue(state, {
+        runtime(state).queue.enqueue(state, {
             sourceKind: 'END_TURN',
             controllerId: playerId,
             originOwnerId: playerId,
@@ -226,13 +221,13 @@ function clearOpponentCommandsAndEndTurn({ state, playerId, card, endTurn }: Eff
         else state.phase = 'END';
     };
 
-    effectQueue.requestEndTurn(finishTurn);
+    runtime(state).queue.requestEndTurn(finishTurn);
 
     for (const { slotIndex, cmd } of droppedCommands) {
         enqueueCommandDropCascade(state, oppId, slotIndex, cmd, finishTurn);
     }
 
-    effectQueue.drain(state, finishTurn);
+    runtime(state).queue.drain(state, finishTurn);
     return true;
 }
 
@@ -806,7 +801,7 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
             state.logs.push(`[${playerId}] CMD_08: กอง Command ว่างเปล่า ไม่มีให้ดู`);
             return;
         }
-        state.logs.push(`[${playerId}] ✨ CMD_08 ทำงาน: แอบดูท็อปกอง Command (${topCard.card.name})`);
+        state.logs.push(`[${playerId}] ✨ CMD_08 ทำงาน: แอบดูท็อปกอง Command`);
         setPendingPrompt(
             state,
             {

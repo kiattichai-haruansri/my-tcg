@@ -183,7 +183,7 @@ export function LobbyScreen({ onEnteredRoom, onStartTutorial }: LobbyScreenProps
                     }}
                     className="w-full cursor-pointer rounded-lg border border-cyan-500/60 bg-cyan-950/60 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-900/70"
                 >
-                    เริ่ม Tutorial (เรียนรู้กติกา)
+                    เริ่ม Tutorial (เรียนรู้กติกา) (ขอร้อง อย่าเพิ่งเข้า 555)
                 </button>
 
                 {error && <p className="text-xs text-rose-400">{error}</p>}

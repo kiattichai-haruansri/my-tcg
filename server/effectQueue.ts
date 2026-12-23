@@ -109,5 +109,3 @@ export class EffectQueue {
         }
     }
 }
-
-export const effectQueue = new EffectQueue();

@@ -573,23 +573,6 @@ const app = new Elysia()
         scheduleTutorialP2(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    .post('/rooms/:roomId/game/draw', ({ params, body, set }) => {
-        const { token } = body as { token: string };
-        const auth = getAuthorizedRoom(params.roomId, token);
-        if (!auth) {
-            set.status = 401;
-            return { error: 'Unauthorized' };
-        }
-        const setupBlock = ensureSetupCompleted(auth.room, set);
-        if (setupBlock) return setupBlock;
-        if (auth.room.state.activePlayerId !== auth.viewerId) {
-            set.status = 403;
-            return { error: 'ไม่ใช่เทิร์นของคุณ' };
-        }
-        drawCard(auth.room.state, auth.viewerId, 1);
-        broadcastRoom(auth.room);
-        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
-    })
     .post('/rooms/:roomId/game/next-phase', ({ params, body, set }) => {
         const { token } = body as { token: string };
         const auth = getAuthorizedRoom(params.roomId, token);
@@ -606,19 +589,6 @@ const app = new Elysia()
         nextPhase(auth.room.state);
         broadcastRoom(auth.room);
         scheduleTutorialP2(auth.room);
-        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
-    })
-    .post('/rooms/:roomId/unit/toggle-rest', ({ params, body, set }) => {
-        const { token, slotIndex } = body as { token: string; slotIndex: number };
-        const auth = getAuthorizedRoom(params.roomId, token);
-        if (!auth) {
-            set.status = 401;
-            return { error: 'Unauthorized' };
-        }
-        const setupBlock = ensureSetupCompleted(auth.room, set);
-        if (setupBlock) return setupBlock;
-        toggleRest(auth.room.state, auth.viewerId, slotIndex);
-        broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
     .post('/rooms/:roomId/unit/replace-command', ({ params, body, set }) => {
@@ -642,19 +612,6 @@ const app = new Elysia()
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    .post('/rooms/:roomId/unit/discard', ({ params, body, set }) => {
-        const { token, slotIndex } = body as { token: string; slotIndex: number };
-        const auth = getAuthorizedRoom(params.roomId, token);
-        if (!auth) {
-            set.status = 401;
-            return { error: 'Unauthorized' };
-        }
-        const setupBlock = ensureSetupCompleted(auth.room, set);
-        if (setupBlock) return setupBlock;
-        discardUnit(auth.room.state, auth.viewerId, slotIndex);
-        broadcastRoom(auth.room);
-        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
-    })
     .post('/rooms/:roomId/unit/attack', ({ params, body, set }) => {
         const { token, slotIndex } = body as { token: string; slotIndex: number };
         const auth = getAuthorizedRoom(params.roomId, token);
@@ -675,19 +632,6 @@ const app = new Elysia()
     })
     .post('/rooms/:roomId/cmd/activate', handleActivateCmd)
     .post('/rooms/:roomId/unit/activate-command', handleActivateCmd)
-    .post('/rooms/:roomId/hand/discard', ({ params, body, set }) => {
-        const { token, instanceId } = body as { token: string; instanceId: string };
-        const auth = getAuthorizedRoom(params.roomId, token);
-        if (!auth) {
-            set.status = 401;
-            return { error: 'Unauthorized' };
-        }
-        const setupBlock = ensureSetupCompleted(auth.room, set);
-        if (setupBlock) return setupBlock;
-        discardFromHand(auth.room.state, auth.viewerId, instanceId);
-        broadcastRoom(auth.room);
-        return sanitizeStateForViewer(auth.room.state, auth.viewerId);
-    })
     .post('/rooms/:roomId/pending/resolve', ({ params, body, set }) => {
         const { token, ...answer } = body as { token: string; [k: string]: unknown };
         const auth = getAuthorizedRoom(params.roomId, token);

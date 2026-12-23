@@ -6,9 +6,9 @@ import type {
     PendingAnswer,
     PlayerState,
     UnitOnField,
+    PendingPrompt
 } from '../shared/types';
 import {
-    clearPendingResolvers,
     enqueueEndTurnUnitEffects,
     onCharacterOverwrite,
     onCharacterPlay,
@@ -21,7 +21,7 @@ import {
     resolveAttackWithReactions,
 } from './effects';
 
-import { effectQueue } from './effectQueue';
+import { runtime } from './runtime';
 
 interface PendingCostJob {
     playerId: string;
@@ -29,8 +29,6 @@ interface PendingCostJob {
     slotIndex?: number;
     cost: number;
 }
-
-const pendingCostJobs = new Map<string, PendingCostJob>();
 
 let uidCounter = 1;
 const nextId = (prefix: string) => `${prefix}_${uidCounter++}`;
@@ -78,8 +76,6 @@ function createPlayer(id: string, allCards: BaseCard[]): PlayerState {
 }
 
 export function createInitialState(allCards: BaseCard[]): GameState {
-    clearPendingResolvers();
-    pendingCostJobs.clear();
     const state: GameState = {
         players: {
             P1: createPlayer('P1', allCards),
@@ -351,6 +347,7 @@ export function playCard(
     instanceId: string,
     slotIndex?: number
 ) {
+    if (slotIndex !== undefined && ![0, 1, 2].includes(slotIndex)) return;
     const player = state.players[playerId];
     if (state.winnerId || state.pendingAction) return;
     if (state.phase !== 'MAIN') {
@@ -383,7 +380,7 @@ export function playCard(
     }
 
     const pendingId = nextId('cost');
-    pendingCostJobs.set(pendingId, { playerId, instanceId, slotIndex, cost });
+    runtime(state).costJobs.set(pendingId, { playerId, instanceId, slotIndex, cost });
     state.pendingAction = {
         id: pendingId,
         type: 'SELECT_CARD',
@@ -402,6 +399,24 @@ export function playCard(
     };
 }
 
+function isValidAnswer(p: PendingPrompt, a: PendingAnswer): boolean {
+  if (a.skip) return p.type !== 'INFO_VIEW' && p.optional === true;
+  if (p.type === 'INFO_VIEW') return true;
+
+  if (p.type === 'SELECT_CARD') {
+    const ids = a.cardInstanceIds;
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length) return false;
+    if (ids.length < p.minSelect || ids.length > p.maxSelect) return false;
+    return ids.every(id => p.options.some(o => o.instanceId === id));
+  }
+
+  const slots = a.slots;
+  if (!Array.isArray(slots) || slots.length !== p.selectCount) return false;
+  const keys = slots.map(s => `${s?.ownerId}:${s?.slotIndex}`);
+  const allowed = new Set(p.options.map(o => `${o.ownerId}:${o.slotIndex}`));
+  return new Set(keys).size === keys.length && keys.every(k => allowed.has(k));
+}
+
 export function resolvePendingAction(
     state: GameState,
     playerId: string,
@@ -410,13 +425,15 @@ export function resolvePendingAction(
     const pending = state.pendingAction;
     if (!pending || pending.playerId !== playerId) return;
 
-    const job = pendingCostJobs.get(pending.id);
+    if (!isValidAnswer(pending, answer)) return;
+
+    const job = runtime(state).costJobs.get(pending.id);
     if (!job) {
         resolveEffectPendingAction(state, playerId, answer);
         return;
     }
 
-    pendingCostJobs.delete(pending.id);
+    runtime(state).costJobs.delete(pending.id);
     state.pendingAction = null;
 
     if (answer.skip) {
@@ -485,7 +502,7 @@ export function toggleRest(state: GameState, playerId: string, slotIndex: number
                 return resolveTriggeredCommand(state, player, targetUnit, targetSlot, revealedCmd);
             },
         });
-        effectQueue.drain(state);
+        runtime(state).queue.drain(state);
     }
 }
 
@@ -647,7 +664,7 @@ export function nextPhase(state: GameState) {
     });
 
     enqueueEndTurnUnitEffects(state, playerId);
-    effectQueue.drain(state);
+    runtime(state).queue.drain(state);
     if (state.pendingAction) return;
 
     const penalty = player.endTurnScorePenalty ?? 0;
