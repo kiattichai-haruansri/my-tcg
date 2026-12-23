@@ -9,17 +9,19 @@ import type {
 } from '../shared/types';
 import {
     clearPendingResolvers,
+    enqueueEndTurnUnitEffects,
     onCharacterOverwrite,
     onCharacterPlay,
     onCommandActivate,
     onCommandPlay,
     onCommandTrigger,
-    onEndTurnUnit,
     onSkillPlay,
     onUnitRest,
     resolvePendingAction as resolveEffectPendingAction,
     resolveAttackWithReactions,
 } from './effects';
+
+import { effectQueue } from './effectQueue';
 
 interface PendingCostJob {
     playerId: string;
@@ -145,14 +147,12 @@ export function resolveMulligan(
         player.mainDeck = shuffle(player.mainDeck);
     }
 
+    player.hand = kept;
     const needDraw = Math.max(0, handSize - kept.length);
-    const drawn: CardInstance[] = [];
-    for (let i = 0; i < needDraw; i++) {
-        const next = player.mainDeck.pop();
-        if (next) drawn.push(next);
+    if (needDraw > 0) {
+        drawCard(state, playerId, needDraw);
     }
 
-    player.hand = [...kept, ...drawn];
     state.mulliganDone = { ...(state.mulliganDone ?? {}), [playerId]: true };
     state.logs.push(`${playerId} เปลี่ยนมือ ${returned.length} ใบ`);
 
@@ -485,6 +485,7 @@ export function toggleRest(state: GameState, playerId: string, slotIndex: number
                 return resolveTriggeredCommand(state, player, targetUnit, targetSlot, revealedCmd);
             },
         });
+        effectQueue.drain(state);
     }
 }
 
@@ -640,11 +641,14 @@ export function nextPhase(state: GameState) {
     }
 
     let gained = 0;
-    player.slots.forEach((unit, idx) => {
+    player.slots.forEach((unit) => {
         if (!unit) return;
         if (!unit.isRest && unit.attachedCommand) gained += unit.attachedCommand.card.points ?? 1;
-        onEndTurnUnit[unit.character.card.id]?.({ state, playerId, slotIndex: idx, card: unit.character });
     });
+
+    enqueueEndTurnUnitEffects(state, playerId);
+    effectQueue.drain(state);
+    if (state.pendingAction) return;
 
     const penalty = player.endTurnScorePenalty ?? 0;
     if (penalty > 0) {

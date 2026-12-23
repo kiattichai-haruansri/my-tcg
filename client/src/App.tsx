@@ -90,6 +90,14 @@ export default function App() {
   const lastLogCountRef = useRef(0);
   const toastIdRef = useRef(0);
 
+  const pushToast = (text: string) => {
+    const id = ++toastIdRef.current;
+    setToasts((prev) => [...prev.slice(-2), { id, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2400);
+  };
+
   const inspectCard = (info: FieldInspectArg) => {
     setInspectTab('char');
     setInspectedTarget(normalizeInspectTarget(info));
@@ -103,14 +111,12 @@ export default function App() {
       return;
     }
 
-    // กรณี Reset Game หรือเปลี่ยนห้อง (จำนวน log ลดลง)
     if (logs.length < lastLogCountRef.current) {
       lastLogCountRef.current = logs.length;
       setToasts([]);
       return;
     }
 
-    // รอบแรกที่เข้าห้อง: จำจำนวนไว้เฉยๆ ไม่ต้องเด้ง log เก่าย้อนหลัง
     if (lastLogCountRef.current === 0) {
       lastLogCountRef.current = logs.length;
       return;
@@ -121,15 +127,15 @@ export default function App() {
       lastLogCountRef.current = logs.length;
 
       newLogs.forEach((text, index) => {
-        const delay = index * 550; // เหลื่อมกัน 0.55 วิ ถ้ามาพร้อมกันหลายบรรทัด
+        const delay = index * 550;
         const id = ++toastIdRef.current;
 
         setTimeout(() => {
-          setToasts((prev) => [...prev.slice(-2), { id, text }]); // โชว์พร้อมกันสูงสุด 3 อัน
+          setToasts((prev) => [...prev.slice(-2), { id, text }]);
 
           setTimeout(() => {
             setToasts((prev) => prev.filter((t) => t.id !== id));
-          }, 2200); // ค้างไว้ 2.2 วินาทีแล้วหายไป
+          }, 2200);
         }, delay);
       });
     }
@@ -137,7 +143,6 @@ export default function App() {
 
   const STORAGE_KEY = 'tcg_room_session';
 
-  // ตอนเริ่ม: กู้ session จากแท็บนี้ถ้ามี
   useEffect(() => {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return;
@@ -210,7 +215,10 @@ export default function App() {
     if (!session) return false;
     const res = await postRoomAction(session, path, payload);
     if (!res.ok) {
+      const errMsg =
+        (res.data as { error?: string } | undefined)?.error ?? `HTTP ${res.status}`;
       console.error(`POST ${path} error:`, res.status, res.data);
+      pushToast(`ผิดพลาด (${path}): ${errMsg}`);
       return false;
     }
     const data = res.data as GameState;
@@ -222,7 +230,6 @@ export default function App() {
     const nextSession = { roomId: res.roomId, playerId: res.playerId, token: res.token };
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(nextSession));
 
-    // เปลี่ยน URL เฉพาะ query ?room=XXXX (ไม่รีโหลดหน้า)
     const url = new URL(window.location.href);
     url.searchParams.set('room', res.roomId);
     window.history.replaceState({}, '', url.toString());
@@ -280,7 +287,6 @@ export default function App() {
   const myId = session.playerId;
   const oppId = myId === 'P1' ? 'P2' : 'P1';
   const myPlayer = state.players[myId]!;
-  const oppPlayer = state.players[oppId]!;
   const isMyTurn = state.activePlayerId === myId;
   const excessHand = Math.max(0, myPlayer.hand.length - myPlayer.maxHandSize);
   const mustDiscard = state.phase === 'END' && excessHand > 0;
@@ -289,6 +295,25 @@ export default function App() {
   const needMulligan = isMulliganPhase && !myMulliganDone;
   const isSetupBlocked = Boolean(state.setupPhase) && state.setupPhase !== 'DONE';
   const highlightNextPhase = Boolean(tutorial.step?.highlight?.nextPhaseBtn);
+  const canInteractHand =
+    !state.winnerId &&
+    !state.pendingAction &&
+    (needMulligan ||
+      (!isSetupBlocked &&
+        ((isMyTurn && state.phase === 'MAIN') || (mustDiscard && isMyTurn))));
+
+  const selectionMode: 'NONE' | 'MULLIGAN' | 'DISCARD' = needMulligan
+    ? 'MULLIGAN'
+    : mustDiscard && isMyTurn
+      ? 'DISCARD'
+      : 'NONE';
+
+  const selectedHandIds =
+    selectionMode === 'MULLIGAN'
+      ? selectedMulliganIds
+      : selectionMode === 'DISCARD'
+        ? selectedToDiscard
+        : [];
 
   const handleToggleMulligan = (instanceId: string) => {
     setSelectedMulliganIds((prev) =>
@@ -319,6 +344,14 @@ export default function App() {
     setToasts([]);
   };
 
+  const handleToggleDiscard = (instanceId: string) => {
+    setSelectedToDiscard((prev) => {
+      if (prev.includes(instanceId)) return prev.filter((id) => id !== instanceId);
+      if (prev.length >= excessHand) return prev;
+      return [...prev, instanceId];
+    });
+  };
+
   const handleCardClick = (card: CardInstance) => {
     inspectCard({
       card: card.card,
@@ -327,6 +360,10 @@ export default function App() {
     });
     if (needMulligan) {
       handleToggleMulligan(card.instanceId);
+      return;
+    }
+    if (mustDiscard && isMyTurn) {
+      handleToggleDiscard(card.instanceId);
       return;
     }
     if (isSetupBlocked) return;
@@ -344,17 +381,11 @@ export default function App() {
     setSelectedCardToPlay((prev) => (prev === card.instanceId ? null : card.instanceId));
   };
 
-  const handleToggleDiscard = (instanceId: string) => {
-    setSelectedToDiscard((prev) => {
-      if (prev.includes(instanceId)) return prev.filter((id) => id !== instanceId);
-      if (prev.length >= excessHand) return prev;
-      return [...prev, instanceId];
-    });
-  };
-
   const handleConfirmDiscard = async () => {
-    for (const instanceId of selectedToDiscard) {
-      await runAction('/hand/discard', { instanceId });
+    const targets = selectedToDiscard.slice(0, excessHand);
+    for (const instanceId of targets) {
+      const ok = await runAction('/hand/discard', { instanceId });
+      if (!ok) break;
     }
     setSelectedToDiscard([]);
   };
@@ -555,6 +586,38 @@ export default function App() {
           </div>
         )}
 
+        {mustDiscard && isMyTurn && (
+          <div className="shrink-0 rounded-xl border border-rose-500/60 bg-rose-950/40 px-3.5 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-left">
+                <p className="text-xs font-bold text-rose-300">
+                  End Phase: มือเกินลิมิต ({myPlayer.hand.length}/{myPlayer.maxHandSize})
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  คลิกการ์ดบนมือเพื่อเลือกทิ้งอีก {excessHand} ใบ (เลือกแล้ว {selectedToDiscard.length} ใบ)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedToDiscard([])}
+                  className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+                >
+                  ล้างที่เลือก
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedToDiscard.length !== excessHand}
+                  onClick={() => void handleConfirmDiscard()}
+                  className="cursor-pointer rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                >
+                  ยืนยันทิ้ง ({selectedToDiscard.length}/{excessHand})
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {state.logs.length > 0 && (
           <div className="shrink-0 truncate rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-1 text-xs text-slate-300">
             <span className="mr-2 font-semibold text-cyan-400">ล่าสุด:</span>
@@ -567,7 +630,8 @@ export default function App() {
             <FieldZone
               state={state}
               viewerId={myId}
-              selectedSlot={selectedCardToPlay ? 0 : null}
+              selectedSlot={null}
+              isSelectingCardToPlay={Boolean(selectedCardToPlay)}
               onSelectSlot={async (slotIndex) => {
                 if (isSetupBlocked || !selectedCardToPlay) return;
                 if (!tutorial.canPerform('PLAY_CHAR')) return;
@@ -585,25 +649,24 @@ export default function App() {
                 await handleFieldAction('/unit/toggle-rest', { slotIndex });
               }}
               onActivateCmdSlot={async (slotIndex) => {
-                await handleFieldAction('/unit/activate-command', { slotIndex });
+                if (isSetupBlocked) return;
+                await runAction('/cmd/activate', { slotIndex });
               }}
               onOpenReplaceCmd={(slotIndex) => {
                 if (isSetupBlocked) return;
                 if (!tutorial.canPerform('REPLACE_CMD')) return;
                 setReplacingCmdSlot(slotIndex);
               }}
+              onViewPile={(pile) => setViewingPile(pile)}
               onInspectCard={inspectCard}
             />
 
             <HandZone
               hand={myPlayer.hand}
-              canPlay={
-                !isSetupBlocked &&
-                !state.winnerId &&
-                !state.pendingAction &&
-                ((isMyTurn && state.phase === 'MAIN') || needMulligan)
-              }
+              canPlay={canInteractHand}
               selectedSlot={null}
+              selectedCardIds={selectedHandIds}
+              selectionMode={selectionMode}
               onPlayCard={(instanceId) => {
                 const found = myPlayer.hand.find((c) => c.instanceId === instanceId);
                 if (found) handleCardClick(found);
@@ -635,31 +698,6 @@ export default function App() {
               <div className="space-y-2.5 text-xs">
                 {inspectedTarget.sourceLabel && (
                   <div className="text-[11px] text-slate-400">{inspectedTarget.sourceLabel}</div>
-                )}
-
-                {inspectedTarget.attachedCommand && (
-                  <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setInspectTab('char')}
-                      className={`flex-1 cursor-pointer rounded py-1 text-[11px] font-semibold ${inspectTab === 'char'
-                        ? 'bg-slate-800 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                    >
-                      ตัวละคร
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInspectTab('cmd')}
-                      className={`flex-1 cursor-pointer rounded py-1 text-[11px] font-semibold ${inspectTab === 'cmd'
-                        ? 'bg-amber-600/30 text-amber-200'
-                        : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                    >
-                      Command
-                    </button>
-                  </div>
                 )}
 
                 {inspectTab === 'cmd' && inspectedTarget.attachedCommand ? (
@@ -708,15 +746,6 @@ export default function App() {
                           +{inspectedTarget.card.points} แต้ม
                         </span>
                       )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                      <div className="rounded bg-slate-950/90 px-2 py-1 text-rose-300">
-                        ATK: {inspectedTarget.card.attack ?? '-'}
-                      </div>
-                      <div className="rounded bg-slate-950/90 px-2 py-1 text-sky-300">
-                        DEF: {inspectedTarget.card.defense ?? '-'}
-                      </div>
                     </div>
 
                     {(inspectedTarget.card.attackElements?.length ||

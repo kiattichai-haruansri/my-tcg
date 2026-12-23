@@ -46,28 +46,6 @@ function shuffleArray<T>(arr: T[]): T[] {
     return copy;
 }
 
-const handleActivateCmd = ({ params, body, set }: { params: { roomId: string }; body: unknown; set: { status?: number | string } }) => {
-    const { token, slotIndex } = (body ?? {}) as { token?: string; slotIndex?: number };
-    const auth = getAuthorizedRoom(params.roomId, token);
-    if (!auth) {
-        set.status = 401;
-        return { error: 'Unauthorized' };
-    }
-    const setupBlock = ensureSetupCompleted(auth.room, set);
-    if (setupBlock) return setupBlock;
-    if (auth.room.state.activePlayerId !== auth.viewerId) {
-        set.status = 403;
-        return { error: 'ไม่ใช่เทิร์นของคุณ' };
-    }
-    if (typeof slotIndex !== 'number' || !Number.isInteger(slotIndex)) {
-        set.status = 400;
-        return { error: 'slotIndex ไม่ถูกต้อง' };
-    }
-    activateCommand(auth.room.state, auth.viewerId, slotIndex);
-    broadcastRoom(auth.room);
-    return sanitizeStateForViewer(auth.room.state, auth.viewerId);
-};
-
 function buildDeckFromIds(
     ids: string[] | undefined,
     catalog: Map<string, CatalogCard>,
@@ -262,7 +240,6 @@ function applyTutorialPreset(state: GameState) {
         p1.hand = presetHand;
     }
 
-    // จัดลำดับท็อปกอง P1 ให้จั่ว CHAR_08 กับ SKL_05 ในเทิร์นถัดๆ ไป
     moveCardToTop(p1Pool, 'SKL_05');
     moveCardToTop(p1Pool, 'CHAR_08');
     p1.mainDeck = p1Pool;
@@ -285,7 +262,6 @@ function applyTutorialPreset(state: GameState) {
         };
     }
 
-    // เตรียม CHAR_02 ไว้บนมือ/ท็อปกอง P2 ให้บอทลงใน T1 Auto
     const p2NextChar = takeTutorialCard(p2Pool, ['CHAR_02'], 'Character');
     if (p2NextChar) {
         p2.hand = [p2NextChar, ...p2.hand.filter((c) => c.card.type !== 'Character').slice(0, 2)];
@@ -320,7 +296,6 @@ function scheduleTutorialP2(room: Room) {
             const p2 = room.state.players.P2;
             const slot0 = p2?.slots?.[0];
 
-            // เทิร์น 1+: ลง Character 1 ใบถ้ามีช่องว่าง
             if (room.state.phase === 'MAIN' && p2) {
                 const emptySlot = p2.slots.findIndex((s) => s === null);
                 const handCharIdx = p2.hand.findIndex((c) => c.card.type === 'Character');
@@ -335,7 +310,6 @@ function scheduleTutorialP2(room: Room) {
                 }
             }
 
-            // เทิร์น 2+: ถ้าช่อง 0 ของ P2 มีตัวละครที่ยังไม่ isRest ให้ลองโจมตี 1 ครั้ง
             if (
                 room.state.turnNumber >= 2 &&
                 !room.state.pendingAction &&
@@ -376,9 +350,43 @@ function setTurnOrderChoice(room: Room, chooserId: PlayerId, choice: 'FIRST' | '
     startMulligan(room.state, INITIAL_HAND_SIZE);
 }
 
+const handleActivateCmd = ({
+    params,
+    body,
+    set,
+}: {
+    params: { roomId: string };
+    body: unknown;
+    set: { status?: number | string };
+}) => {
+    const { token, slotIndex } = (body ?? {}) as { token?: string; slotIndex?: number };
+    const auth = getAuthorizedRoom(params.roomId, token);
+    if (!auth) {
+        set.status = 401;
+        return { error: 'Unauthorized' };
+    }
+    const setupBlock = ensureSetupCompleted(auth.room, set);
+    if (setupBlock) return setupBlock;
+    if (auth.room.state.activePlayerId !== auth.viewerId) {
+        set.status = 403;
+        return { error: 'ไม่ใช่เทิร์นของคุณ' };
+    }
+    if (typeof slotIndex !== 'number' || !Number.isInteger(slotIndex)) {
+        set.status = 400;
+        return { error: 'slotIndex ไม่ถูกต้อง' };
+    }
+    try {
+        activateCommand(auth.room.state, auth.viewerId, slotIndex);
+    } catch (err) {
+        set.status = 400;
+        return { error: err instanceof Error ? err.message : 'ไม่สามารถใช้ Command ได้' };
+    }
+    broadcastRoom(auth.room);
+    return sanitizeStateForViewer(auth.room.state, auth.viewerId);
+};
+
 const app = new Elysia()
     .use(cors())
-    // สร้างห้องใหม่ (คนสร้างได้นั่ง P1, รองรับ mode: 'tutorial' และ deck)
     .post('/rooms', ({ body }) => {
         const payload = body as { mode?: RoomMode; deck?: DeckInput } | undefined;
         const mode: RoomMode = payload?.mode === 'tutorial' ? 'tutorial' : 'normal';
@@ -415,7 +423,6 @@ const app = new Elysia()
             state: sanitizeStateForViewer(room.state, 'P1'),
         };
     })
-    // เข้าห้อง (เพื่อนได้นั่ง P2, รองรับ deck)
     .post('/rooms/:roomId/join', ({ params, body, set }) => {
         const room = rooms.get(params.roomId.toUpperCase());
         if (!room) {
@@ -451,7 +458,6 @@ const app = new Elysia()
             state: sanitizeStateForViewer(room.state, 'P2'),
         };
     })
-    // เลือกเริ่มก่อน/หลัง หลังชนะสุ่มเหรียญ
     .post('/rooms/:roomId/setup/choose-order', ({ params, body, set }) => {
         const { token, choice } = body as {
             token: string;
@@ -479,7 +485,6 @@ const app = new Elysia()
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    // เปลี่ยนมือเริ่มต้น (Mulligan)
     .post('/rooms/:roomId/mulligan', ({ params, body, set }) => {
         const { token, instanceIds } = body as {
             token: string;
@@ -499,11 +504,15 @@ const app = new Elysia()
             return { error: 'ยืนยันมือเริ่มต้นไปแล้ว' };
         }
 
-        resolveMulligan(auth.room.state, auth.viewerId, instanceIds ?? [], INITIAL_HAND_SIZE);
+        try {
+            resolveMulligan(auth.room.state, auth.viewerId, instanceIds ?? [], INITIAL_HAND_SIZE);
+        } catch (err) {
+            set.status = 400;
+            return { error: err instanceof Error ? err.message : 'Mulligan ไม่สำเร็จ' };
+        }
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    // ดึง state ปัจจุบันตามสิทธิ์
     .get('/rooms/:roomId/state', ({ params, query, set }) => {
         const auth = getAuthorizedRoom(params.roomId, query.token as string | undefined);
         if (!auth) {
@@ -512,7 +521,6 @@ const app = new Elysia()
         }
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    // รีเซ็ตเกมในห้อง (คงเด็คที่บันทึกไว้ของ P1 / P2 ในโหมด normal)
     .post('/rooms/:roomId/game/reset', ({ params, body, set }) => {
         const auth = getAuthorizedRoom(params.roomId, (body as any)?.token);
         if (!auth) {
@@ -543,7 +551,6 @@ const app = new Elysia()
         broadcastRoom(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    // เล่นการ์ดจากมือ
     .post('/rooms/:roomId/game/play', ({ params, body, set }) => {
         const { token, instanceId, slotIndex } = body as {
             token: string;
@@ -699,7 +706,6 @@ const app = new Elysia()
         scheduleTutorialP2(auth.room);
         return sanitizeStateForViewer(auth.room.state, auth.viewerId);
     })
-    // WebSocket สำหรับซิงก์เรียลไทม์ทั้ง 2 จอ
     .ws('/ws/:roomId', {
         query: t.Object({ token: t.String() }),
         open(ws) {

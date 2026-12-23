@@ -8,6 +8,8 @@ import type {
     SlotOption,
 } from '../shared/types';
 
+import { effectQueue } from './effectQueue';
+
 export type EffectContext = {
     state: GameState;
     playerId: string;
@@ -26,6 +28,7 @@ const nextPromptId = () => `prompt_${promptSeq++}`;
 
 export function clearPendingResolvers() {
     pendingResolvers.clear();
+    effectQueue.clear();
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -49,6 +52,8 @@ export function resolvePendingAction(state: GameState, playerId: string, answer:
     state.pendingAction = null;
 
     if (resolver) resolver(answer);
+
+    effectQueue.drain(state);
 }
 
 // ---------- Helpers ----------
@@ -90,6 +95,75 @@ const toCardOption = (item: CardInstance): CardOption => ({
     text: item.card.text,
     color: item.card.color,
 });
+
+function enqueueCommandDropCascade(
+    state: GameState,
+    ownerId: string,
+    slotIndex: number,
+    droppedCmd: CardInstance,
+    onEndTurn?: () => void
+) {
+    const owner = state.players[ownerId];
+    if (!owner) return;
+
+    const unitAtEnqueue = owner.slots[slotIndex];
+    const expectedCharId = unitAtEnqueue?.character.card.id;
+
+    const onDrop = onCommandDrop[droppedCmd.card.id];
+    if (onDrop) {
+        effectQueue.enqueue(
+            state,
+            {
+                sourceKind: 'ON_LEAVE',
+                controllerId: ownerId,
+                originOwnerId: ownerId,
+                slotIndex,
+                run: () => onDrop({ state, playerId: ownerId, slotIndex, card: droppedCmd }),
+            },
+            onEndTurn
+        );
+    }
+
+    if (expectedCharId) {
+        const onUnitDrop = onUnitCommandDropped[expectedCharId];
+        if (onUnitDrop) {
+            effectQueue.enqueue(
+                state,
+                {
+                    sourceKind: 'CASCADE',
+                    controllerId: ownerId,
+                    originOwnerId: ownerId,
+                    slotIndex,
+                    run: () => {
+                        const stillAlive = owner.slots[slotIndex];
+                        if (!stillAlive || stillAlive.character.card.id !== expectedCharId) return;
+                        onUnitDrop({ state, playerId: ownerId, slotIndex, card: droppedCmd });
+                    },
+                },
+                onEndTurn
+            );
+        }
+    }
+}
+
+export function enqueueEndTurnUnitEffects(state: GameState, playerId: string) {
+    const player = state.players[playerId];
+    if (!player) return;
+
+    player.slots.forEach((unit, slotIndex) => {
+        if (!unit) return;
+        const hook = onEndTurnUnit[unit.character.card.id];
+        if (!hook) return;
+
+        effectQueue.enqueue(state, {
+            sourceKind: 'END_TURN',
+            controllerId: playerId,
+            originOwnerId: playerId,
+            slotIndex,
+            run: () => hook({ state, playerId, slotIndex, card: unit.attachedCommand ?? undefined }),
+        });
+    });
+}
 
 function getSlotOptions(
     state: GameState,
@@ -133,13 +207,13 @@ function clearOpponentCommandsAndEndTurn({ state, playerId, card, endTurn }: Eff
     const opp = oppId ? state.players[oppId] : undefined;
     if (!oppId || !opp) return false;
 
-    const droppedCommands: { slotIndex: number; cmd: CardInstance }[] = [];
+    const droppedCommands: { slotIndex: number; cmd: CardInstance; charId?: string }[] = [];
     opp.slots.forEach((unit, slotIndex) => {
         if (!unit?.attachedCommand) return;
         const cmd = unit.attachedCommand;
         opp.commandDiscard.push(cmd);
         unit.attachedCommand = null;
-        droppedCommands.push({ slotIndex, cmd });
+        droppedCommands.push({ slotIndex, cmd, charId: unit.character.card.id });
     });
 
     const label = card ? `${card.card.id} (${card.card.name})` : 'Trigger ล้าง Command';
@@ -147,29 +221,18 @@ function clearOpponentCommandsAndEndTurn({ state, playerId, card, endTurn }: Eff
         `[${playerId}] 💥 ${label} ทำงาน: ถอด Command ของ ${oppId} ${droppedCommands.length} ใบลงดรอป และบังคับจบเทิร์น`
     );
 
+    const finishTurn = () => {
+        if (endTurn) endTurn();
+        else state.phase = 'END';
+    };
+
+    effectQueue.requestEndTurn(finishTurn);
+
     for (const { slotIndex, cmd } of droppedCommands) {
-        onCommandDrop[cmd.card.id]?.({
-            state,
-            playerId: oppId,
-            slotIndex,
-            card: cmd,
-        });
-        const stillAlive = opp.slots[slotIndex];
-        if (stillAlive && !state.pendingAction) {
-            onUnitCommandDropped[stillAlive.character.card.id]?.({
-                state,
-                playerId: oppId,
-                slotIndex,
-                card: cmd,
-            });
-        }
+        enqueueCommandDropCascade(state, oppId, slotIndex, cmd, finishTurn);
     }
 
-    if (endTurn) {
-        endTurn();
-    } else {
-        state.phase = 'END';
-    }
+    effectQueue.drain(state, finishTurn);
     return true;
 }
 
@@ -186,7 +249,6 @@ function applyRevealedCommand(
             resolveTrigger(slotIndex, newCmd);
             return;
         }
-        // Fallback กรณีไม่ได้ส่ง resolveTrigger มา
         const player = state.players[playerId];
         const unit = player?.slots[slotIndex];
         if (!player || !unit) return;
@@ -254,6 +316,10 @@ export const onCommandDrop: Record<string, (ctx: EffectContext) => void> = {
         if (!player || !unit) return;
 
         player.discard.push(unit.character);
+        if (unit.attachedCommand) {
+            player.commandDiscard.push(unit.attachedCommand);
+            unit.attachedCommand = null;
+        }
         player.slots[slotIndex] = null;
         state.logs.push(
             `[${playerId}] 💥 CMD_07 ทำงาน: พา "${unit.character.card.name}" ลงสุสานไปด้วย!`
@@ -290,6 +356,10 @@ export const onCommandDrop: Record<string, (ctx: EffectContext) => void> = {
                 const idx = player.commandDiscard.findIndex((c) => c.instanceId === targetId);
                 const unit = player.slots[slotIndex];
                 if (idx !== -1 && unit) {
+                    if (unit.attachedCommand) {
+                        player.commandDiscard.push(unit.attachedCommand);
+                        unit.attachedCommand = null;
+                    }
                     const [salvaged] = player.commandDiscard.splice(idx, 1);
                     if (salvaged) {
                         unit.attachedCommand = salvaged;
@@ -326,17 +396,23 @@ export const onUnitCommandDropped: Record<string, (ctx: EffectContext) => void> 
                     state.logs.push(`[${playerId}] ข้ามการกู้ Command ด้วย CHAR_04`);
                     return;
                 }
-                const discarded = discardHandById(state, playerId, ans.cardInstanceIds[0]);
                 const cmdIdx = player.commandDiscard.findIndex((c) => c.instanceId === card.instanceId);
                 const unit = player.slots[slotIndex];
-                if (discarded && cmdIdx !== -1 && unit) {
-                    const [recovered] = player.commandDiscard.splice(cmdIdx, 1);
-                    if (recovered) {
-                        unit.attachedCommand = recovered;
-                        state.logs.push(
-                            `[${playerId}] CHAR_04: ทิ้ง "${discarded.card.name}" เพื่อกู้ "${recovered.card.name}" กลับมา`
-                        );
-                    }
+                if (cmdIdx === -1 || !unit) return;
+
+                const discarded = discardHandById(state, playerId, ans.cardInstanceIds[0]);
+                if (!discarded) return;
+
+                if (unit.attachedCommand) {
+                    player.commandDiscard.push(unit.attachedCommand);
+                    unit.attachedCommand = null;
+                }
+                const [recovered] = player.commandDiscard.splice(cmdIdx, 1);
+                if (recovered) {
+                    unit.attachedCommand = recovered;
+                    state.logs.push(
+                        `[${playerId}] CHAR_04: ทิ้ง "${discarded.card.name}" เพื่อกู้ "${recovered.card.name}" กลับมา`
+                    );
                 }
             }
         );
@@ -507,12 +583,7 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
                         state.logs.push(
                             `[${playerId}] SKL_01: สไนป์ Command "${dropped.card.name}" ของ ${target.ownerId} ลงดรอป!`
                         );
-                        onCommandDrop[dropped.card.id]?.({
-                            state,
-                            playerId: target.ownerId,
-                            slotIndex: target.slotIndex,
-                            card: dropped,
-                        });
+                        enqueueCommandDropCascade(state, target.ownerId, target.slotIndex, dropped);
                     }
                 );
             }
@@ -590,7 +661,6 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
             `[${playerId}] ✨ SKL_05 ทำงาน: มีตัวละคร ${charCount} ตัว → จั่วการ์ด ${drawAmount} ใบ`
         );
     },
-    // SKL_06: สับ Main Deck ของเรา แล้วจั่ว 1
     SKL_06: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player) return;
@@ -598,14 +668,12 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
         drawCards(state, playerId, 1);
         state.logs.push(`[${playerId}] 🔀 SKL_06: สับ Main Deck และจั่ว 1 ใบ`);
     },
-    // SKL_07: สับ Command Deck ของเรา
     SKL_07: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player) return;
         player.commandDeck = shuffleArray(player.commandDeck);
         state.logs.push(`[${playerId}] 🔀 SKL_07: สับ Command Deck แล้ว`);
     },
-    // SKL_08: นำสุสาน Main ทั้งหมดกลับไปสับเป็น Main Deck ใหม่
     SKL_08: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player) return;
@@ -617,7 +685,6 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
         player.discard = [];
         state.logs.push(`[${playerId}] ♻️ SKL_08: รีกอง Main Deck จากสุสานเรียบร้อย`);
     },
-    // SKL_09: นำ Command Drop ทั้งหมดกลับไปสับเป็น Command Deck ใหม่
     SKL_09: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player) return;
@@ -629,7 +696,6 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
         player.commandDiscard = [];
         state.logs.push(`[${playerId}] ♻️ SKL_09: รีกอง Command Deck จาก Command Drop เรียบร้อย`);
     },
-    // SKL_10: คืนการ์ดบนมือ 1-2 ใบสับเข้า Main Deck แล้วจั่วเท่าจำนวนที่คืน
     SKL_10: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player || player.hand.length === 0) return;
@@ -672,7 +738,6 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
             }
         );
     },
-    // SKL_11: Stand Character ที่ติด Rest ของเรา 1 ตัว
     SKL_11: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player) return;
@@ -687,7 +752,6 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
             `[${playerId}] SKL_11: Stand "${unit.character.card.name}" ที่ช่อง ${restSlotIdx + 1}`
         );
     },
-    // SKL_12: ดูท็อป Main Deck 2 ใบ เลือก 1 ใบไว้บนสุด อีกใบลงสุสาน
     SKL_12: ({ state, playerId }) => {
         const player = state.players[playerId];
         if (!player || player.mainDeck.length === 0) return;
@@ -835,12 +899,7 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
                 state.logs.push(
                     `[${playerId}] CMD_10: สไนป์ Command "${dropped.card.name}" ของ ${oppId} ลงดรอป!`
                 );
-                onCommandDrop[dropped.card.id]?.({
-                    state,
-                    playerId: oppId,
-                    slotIndex: picked.slotIndex,
-                    card: dropped,
-                });
+                enqueueCommandDropCascade(state, oppId, picked.slotIndex, dropped);
             }
         );
     },
@@ -897,21 +956,7 @@ export function resolveAttackWithReactions(
                     `[${attackerPlayerId}] ⚔️ ช่อง ${targetSlotIndex + 1}: "${attacker.character.card.name}" ตี "${defender.character.card.name}" ด้วยธาตุ [${matchedElements.join(', ')}] → แพ้ทาง! เป้าหมายติด Rest${cmdMsg}`
                 );
                 if (droppedCmd) {
-                    onCommandDrop[droppedCmd.card.id]?.({
-                        state,
-                        playerId: defenderPlayerId,
-                        slotIndex: targetSlotIndex,
-                        card: droppedCmd,
-                    });
-                    const stillAlive = defenderPlayer.slots[targetSlotIndex];
-                    if (stillAlive && !state.pendingAction) {
-                        onUnitCommandDropped[stillAlive.character.card.id]?.({
-                            state,
-                            playerId: defenderPlayerId,
-                            slotIndex: targetSlotIndex,
-                            card: droppedCmd,
-                        });
-                    }
+                    enqueueCommandDropCascade(state, defenderPlayerId, targetSlotIndex, droppedCmd);
                 }
             } else {
                 const aegisNote = hasAegis ? ' (ติด Aegis CMD_11 กันแพ้ทาง)' : '';
