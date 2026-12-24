@@ -11,6 +11,7 @@ interface TutorialOverlayProps {
   notice: string | null;
   onPrev: () => void;
   onNext: () => void;
+  onSkip?: () => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function TutorialOverlay({
   notice,
   onPrev,
   onNext,
+  onSkip,
   onClose,
 }: TutorialOverlayProps) {
   const [minimized, setMinimized] = useState(false);
@@ -111,14 +113,25 @@ export function TutorialOverlay({
             ออกจากห้อง Tutorial
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={locked}
-            onClick={onNext}
-            className="cursor-pointer rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-          >
-            {locked ? 'รอทำให้เสร็จในเกม' : 'ถัดไป'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {locked && onSkip && (
+              <button
+                type="button"
+                onClick={onSkip}
+                className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+              >
+                ข้ามขั้น
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={locked}
+              onClick={onNext}
+              className="cursor-pointer rounded-lg bg-cyan-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+            >
+              {locked ? 'รอทำให้เสร็จในเกม' : 'ถัดไป'}
+            </button>
+          </div>
         )}
       </div>
     </div>

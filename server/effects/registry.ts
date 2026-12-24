@@ -17,6 +17,7 @@ import {
     shuffleArray,
     swapCharactersBetweenSlots,
     toCardOption,
+    swapUnitColorAndElements
 } from './helpers';
 import type { EffectContext } from './types';
 
@@ -146,7 +147,7 @@ export const onUnitRest: Record<string, (ctx: EffectContext) => void> = {
 
         state.logs.push(
             `[${playerId}] ✨ CMD_03 ทำงาน: ติด Rest → ส่ง "${oldCmd?.card.name ?? ''}" ลงดรอป` +
-                (newCmd ? ` และเปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
+            (newCmd ? ` และเปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
         );
         applyRevealedCommand(ctx, slotIndex, newCmd);
     },
@@ -436,8 +437,30 @@ export const onSkillPlay: Record<string, (ctx: EffectContext) => void> = {
                 player.mainDeck.push(keepCard);
                 state.logs.push(
                     `[${playerId}] SKL_12: เก็บ "${keepCard.card.name}" ไว้บนสุด` +
-                        (millCard ? ` และทิ้ง "${millCard.card.name}" ลงสุสาน` : '')
+                    (millCard ? ` และทิ้ง "${millCard.card.name}" ลงสุสาน` : '')
                 );
+            }
+        );
+    },
+    SKL_13: ({ state, playerId }) => {
+        const opts = getSlotOptions(state, () => true, 'CHAR');
+        if (opts.length === 0) {
+            state.logs.push(`[${playerId}] SKL_13: ไม่มีตัวละครบนสนามให้เลือก`);
+            return;
+        }
+        setPendingPrompt(
+            state,
+            {
+                type: 'SELECT_SLOTS',
+                playerId,
+                reason: 'SKL_13: เลือกตัวละครบนสนาม 1 ตัวเพื่อสลับธาตุโจมตีกับจุดอ่อนจนจบเทิร์น',
+                options: opts,
+                selectCount: 1,
+            },
+            (ans) => {
+                const picked = ans.slots?.[0];
+                if (!picked) return;
+                swapUnitColorAndElements(state, picked.ownerId, picked.slotIndex, 1);
             }
         );
     },
@@ -461,7 +484,7 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
                 reason: 'CMD_08: ใบบนสุดของ Command Deck คือการ์ดใบนี้',
                 card: toCardOption(topCard),
             },
-            () => {}
+            () => { }
         );
     },
     CMD_09: (ctx) => {
@@ -497,7 +520,7 @@ export const onCommandActivate: Record<string, (ctx: EffectContext) => void> = {
 
                 state.logs.push(
                     `[${playerId}] CMD_09: ส่ง "${oldCmd?.card.name ?? ''}" ลงดรอป` +
-                        (newCmd ? ` → เปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
+                    (newCmd ? ` → เปิด "${newCmd.card.name}" (${newCmd.card.points ?? 1} แต้ม) มาแทน` : '')
                 );
                 applyRevealedCommand(ctx, picked.slotIndex, newCmd);
             }

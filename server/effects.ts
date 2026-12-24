@@ -3,6 +3,8 @@ export {
     drawCards,
     resolvePendingAction,
     setPendingPrompt,
+    cleanupExpiredColorShifts,
+    swapUnitColorAndElements
 } from './effects/helpers';
 export {
     applyRevealedCommand,

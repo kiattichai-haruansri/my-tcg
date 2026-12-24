@@ -16,6 +16,47 @@ export type CardMeta = {
   weakAgainst?: string[];
 };
 
+type PendingOptionWithMeta = {
+  instanceId: string;
+  name: string;
+  subtitle?: string;
+  text?: string;
+  color?: string;
+  ownerId?: string;
+  slotIndex?: number;
+};
+
+type CommandLocationInfo = {
+  ownerId: string;
+  slotIndex: number;
+  characterName: string;
+  commandName: string;
+  points?: number;
+};
+
+function findCommandLocation(
+  state: GameState,
+  instanceId: string
+): CommandLocationInfo | null {
+  for (const [ownerId, player] of Object.entries(state.players)) {
+    if (!player?.slots) continue;
+    for (let slotIndex = 0; slotIndex < player.slots.length; slotIndex++) {
+      const unit = player.slots[slotIndex];
+      if (!unit) continue;
+      if (unit.attachedCommand?.instanceId === instanceId) {
+        return {
+          ownerId,
+          slotIndex,
+          characterName: unit.character.card.name,
+          commandName: unit.attachedCommand.card.name,
+          points: unit.attachedCommand.card.points,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 const CARD_LIST = Array.isArray(cardsJson)
   ? (cardsJson as CardMeta[])
   : (Object.values(cardsJson as Record<string, CardMeta>));
@@ -93,10 +134,6 @@ export function GameModals({
   const previewCard = pendingObj?.card
     ? { ...catalogCard, ...pendingObj.card }
     : catalogCard;
-
-  useEffect(() => {
-    setPickedSlots([]);
-  }, [state.pendingAction?.type, state.pendingAction?.reason, state.pendingAction?.playerId]);
 
   return (
     <>
@@ -242,8 +279,27 @@ export function GameModals({
               return (
                 <div className="space-y-3">
                   <div className="flex flex-wrap gap-2.5">
-                    {action.options.map((opt) => {
+                    {action.options.map((rawOpt) => {
+                      const opt = rawOpt as PendingOptionWithMeta;
                       const selected = pickedCardIds.includes(opt.instanceId);
+                      const cmdLoc = findCommandLocation(state, opt.instanceId);
+                      const ownerId = opt.ownerId ?? cmdLoc?.ownerId;
+                      const slotIndex = opt.slotIndex ?? cmdLoc?.slotIndex;
+                      const isMine = ownerId ? ownerId === action.playerId : false;
+
+                      const badgeText = ownerId
+                        ? `${isMine ? 'เรา' : 'ศัตรู'} (${ownerId})${slotIndex != null ? ` · ช่อง ${slotIndex + 1}` : ''}`
+                        : null;
+
+                      const attachedText = cmdLoc
+                        ? `ติดกับ: ${cmdLoc.characterName}${cmdLoc.points != null ? ` · ${cmdLoc.points} แต้ม` : ''}`
+                        : opt.subtitle ?? null;
+
+                      const colorStyle =
+                        opt.color && opt.color in COLOR_STYLES
+                          ? COLOR_STYLES[opt.color as keyof typeof COLOR_STYLES]
+                          : 'border-slate-600';
+
                       return (
                         <button
                           key={opt.instanceId}
@@ -261,12 +317,27 @@ export function GameModals({
                               return [...prev, opt.instanceId];
                             });
                           }}
-                          className={`w-44 cursor-pointer rounded-lg border-2 p-2.5 text-left transition ${selected
-                              ? 'border-cyan-400 bg-cyan-950/60 ring-2 ring-cyan-400/70'
-                              : `${opt.color ? COLOR_STYLES[opt.color] : 'border-slate-600'} bg-slate-800`
+                          className={`w-48 cursor-pointer rounded-lg border-2 p-2.5 text-left transition ${selected
+                            ? 'border-cyan-400 bg-cyan-950/60 ring-2 ring-cyan-400/70'
+                            : `${colorStyle} bg-slate-800`
                             }`}
                         >
+                          {badgeText && (
+                            <div
+                              className={`mb-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${isMine
+                                ? 'bg-emerald-500/25 text-emerald-200'
+                                : 'bg-rose-500/25 text-rose-200'
+                                }`}
+                            >
+                              {badgeText}
+                            </div>
+                          )}
                           <div className="text-xs font-bold text-white">{opt.name}</div>
+                          {attachedText && (
+                            <div className="mt-0.5 text-[10px] font-medium text-amber-300">
+                              {attachedText}
+                            </div>
+                          )}
                           <p className="mt-1 text-[10px] text-slate-200">{opt.text}</p>
                         </button>
                       );
@@ -295,6 +366,12 @@ export function GameModals({
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {state.pendingAction.options.map((opt) => {
                   const selected = pickedSlots.some((s) => s.ownerId === opt.ownerId && s.slotIndex === opt.slotIndex);
+                  const ownerPlayer = state.players[opt.ownerId];
+                  const unit = ownerPlayer?.slots?.[opt.slotIndex];
+                  const isMine = opt.ownerId === state.pendingAction?.playerId;
+                  const cmdName = unit?.attachedCommand?.card.name;
+                  const charName = unit?.character?.card.name;
+
                   return (
                     <button
                       key={`${opt.ownerId}_${opt.slotIndex}`}
@@ -312,7 +389,21 @@ export function GameModals({
                       }}
                       className={`cursor-pointer rounded-lg border-2 p-3 text-left ${selected ? 'border-cyan-400 bg-cyan-950/50' : 'border-slate-600 bg-slate-800'}`}
                     >
+                      <div
+                        className={`mb-1 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${isMine
+                          ? 'bg-emerald-500/25 text-emerald-200'
+                          : 'bg-rose-500/25 text-rose-200'
+                          }`}
+                      >
+                        {isMine ? 'เรา' : 'ศัตรู'} ({opt.ownerId}) · ช่อง {opt.slotIndex + 1}
+                      </div>
                       <div className="text-xs font-bold text-white">{opt.label}</div>
+                      {(charName || cmdName) && (
+                        <div className="mt-1 text-[10px] text-amber-300">
+                          {charName ? `ตัวละคร: ${charName}` : ''}
+                          {cmdName ? `${charName ? ' · ' : ''}Cmd: ${cmdName}` : ''}
+                        </div>
+                      )}
                     </button>
                   );
                 })}

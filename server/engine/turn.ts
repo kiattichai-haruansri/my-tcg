@@ -1,5 +1,6 @@
 import type { CardInstance, GameState, PlayerState, UnitOnField } from '../../shared/types';
 import {
+    cleanupExpiredColorShifts,
     enqueueEndTurnUnitEffects,
     onCommandPlay,
     onCommandTrigger,
@@ -61,6 +62,8 @@ export function resolveTriggeredCommand(
 }
 
 export function switchTurn(state: GameState, currentPlayerId: string) {
+    cleanupExpiredColorShifts(state);
+
     const nextPlayerId = getOpponentId(currentPlayerId);
     const nextPlayer = state.players[nextPlayerId]!;
     state.activePlayerId = nextPlayerId;

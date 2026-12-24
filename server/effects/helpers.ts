@@ -12,6 +12,89 @@ import type { DistributiveOmit } from './types';
 let promptSeq = 1;
 const nextPromptId = () => `prompt_${promptSeq++}`;
 
+export type ColorShiftOverride = {
+    originalColor: CardInstance['card']['color'];
+    originalAttackElements?: CardInstance['card']['attackElements'];
+    originalWeaknesses?: CardInstance['card']['weaknesses'];
+    expiresOnTurn: number;
+};
+
+const colorShiftOverrides = new WeakMap<GameState, Map<string, ColorShiftOverride>>();
+
+function getShiftMap(state: GameState): Map<string, ColorShiftOverride> {
+    let map = colorShiftOverrides.get(state);
+    if (!map) {
+        map = new Map();
+        colorShiftOverrides.set(state, map);
+    }
+    return map;
+}
+
+export function swapUnitColorAndElements(
+    state: GameState,
+    ownerId: string,
+    slotIndex: number,
+    durationTurns = 1
+): boolean {
+    const unit = state.players[ownerId]?.slots[slotIndex];
+    if (!unit) return false;
+
+    const card = unit.character.card;
+    const key = `${ownerId}:${slotIndex}:${unit.instanceId}`;
+    const map = getShiftMap(state);
+
+    if (!map.has(key)) {
+        map.set(key, {
+            originalColor: card.color,
+            originalAttackElements: card.attackElements ? [...card.attackElements] : undefined,
+            originalWeaknesses: card.weaknesses ? [...card.weaknesses] : undefined,
+            expiresOnTurn: state.turnNumber + durationTurns,
+        });
+    }
+
+    const prevAtk = [...(card.attackElements ?? [card.color])];
+    const prevWeak = [...(card.weaknesses ?? [])];
+
+    // สลับ attackElements กับ weaknesses และอัปเดต color ตามธาตุโจมตีหลักถ้ามี
+    card.attackElements = prevWeak.length > 0 ? prevWeak : [card.color];
+    card.weaknesses = prevAtk;
+    if (card.attackElements[0]) {
+        card.color = card.attackElements[0];
+    }
+
+    state.logs.push(
+        `[${ownerId}] 🔄 สลับธาตุ/แพ้ทาง ช่อง ${slotIndex + 1} "${card.name}" (ATK↔Weakness, ถึง Turn ${state.turnNumber + durationTurns})`
+    );
+    return true;
+}
+
+export function cleanupExpiredColorShifts(state: GameState) {
+    const map = colorShiftOverrides.get(state);
+    if (!map) return;
+
+    for (const [ownerId, player] of Object.entries(state.players)) {
+        player.slots.forEach((unit, slotIndex) => {
+            if (!unit) return;
+            const key = `${ownerId}:${slotIndex}:${unit.instanceId}`;
+            const override = map.get(key);
+            if (!override || state.turnNumber < override.expiresOnTurn) return;
+
+            unit.character.card.color = override.originalColor;
+            if (override.originalAttackElements) {
+                unit.character.card.attackElements = [...override.originalAttackElements];
+            } else {
+                delete unit.character.card.attackElements;
+            }
+            if (override.originalWeaknesses) {
+                unit.character.card.weaknesses = [...override.originalWeaknesses];
+            } else {
+                delete unit.character.card.weaknesses;
+            }
+            map.delete(key);
+        });
+    }
+}
+
 export function setPendingPrompt(
     state: GameState,
     prompt: DistributiveOmit<PendingPrompt, 'id'>,

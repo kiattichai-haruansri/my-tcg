@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CardInstance, PendingAnswer } from '../../shared/types';
 import { CardInspectorPanel } from './components/CardInspectorPanel';
 import { FieldZone } from './components/FieldZone';
@@ -6,6 +6,7 @@ import { GameModals } from './components/GameModals';
 import { HandZone } from './components/HandZone';
 import { LobbyScreen } from './components/LobbyScreen';
 import { SetupModals } from './components/SetupModals';
+import { TriggerBanner } from './components/TriggerBanner';
 import type { InspectTarget, ViewingPile } from './components/uiStyles';
 import { useLogToasts, type ToastItem } from './hooks/useLogToasts';
 import { useRoomConnection } from './hooks/useRoomConnection';
@@ -16,21 +17,21 @@ import { useTutorialRunner } from './tutorial/useTutorialRunner';
 type FieldInspectArg =
   | InspectTarget
   | {
-      id?: string;
-      name: string;
-      type?: string;
-      color?: string;
-      cost?: number;
-      points?: number;
-      attack?: number;
-      defense?: number;
-      text?: string;
-      isTrigger?: boolean;
-      attackElements?: string[];
-      weaknesses?: string[];
-      sourceLabel?: string;
-      attachedCommand?: InspectTarget['attachedCommand'];
-    }
+    id?: string;
+    name: string;
+    type?: string;
+    color?: string;
+    cost?: number;
+    points?: number;
+    attack?: number;
+    defense?: number;
+    text?: string;
+    isTrigger?: boolean;
+    attackElements?: string[];
+    weaknesses?: string[];
+    sourceLabel?: string;
+    attachedCommand?: InspectTarget['attachedCommand'];
+  }
   | null;
 
 function normalizeInspectTarget(info: FieldInspectArg): InspectTarget | null {
@@ -94,7 +95,7 @@ export default function App() {
   const [showDebug, setShowDebug] = useState(false);
   const [selectedMulliganIds, setSelectedMulliganIds] = useState<string[]>([]);
 
-  const toastRef = { current: null as ((text: string, delayMs?: number, durationMs?: number) => void) | null };
+  const toastRef = useRef<((text: string, delayMs?: number, durationMs?: number) => void) | null>(null);
   const handleErrorToast = useCallback((text: string) => {
     toastRef.current?.(text, 0, 2400);
   }, []);
@@ -145,6 +146,17 @@ export default function App() {
     state,
     session?.playerId ?? 'P1'
   );
+
+  // ตรวจจับการจบเทิร์นอัตโนมัติ (auto-end) จากฝั่ง Server เพื่อปลดล็อก Tutorial END_TURN
+  const prevActiveRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!session || !state) return;
+    const myId = session.playerId;
+    if (prevActiveRef.current === myId && state.activePlayerId !== myId) {
+      tutorial.completeAction('END_TURN');
+    }
+    prevActiveRef.current = state.activePlayerId;
+  }, [session, state?.activePlayerId, tutorial]);
 
   const handleEnteredRoom = (res: RoomJoinResponse) => {
     enterRoom(res, false);
@@ -208,7 +220,10 @@ export default function App() {
 
   const handleConfirmMulligan = async (instanceIds: string[]) => {
     const ok = await runAction('/mulligan', { instanceIds });
-    if (ok) setSelectedMulliganIds([]);
+    if (ok) {
+      setSelectedMulliganIds([]);
+      tutorial.completeAction('MULLIGAN');
+    }
   };
 
   const handleReset = async () => {
@@ -236,7 +251,7 @@ export default function App() {
     if (isSetupBlocked || state.phase !== 'MAIN' || !isMyTurn) return;
 
     if (card.card.type === 'Skill') {
-      if (!tutorial.canPerform('PLAY_SKILL')) return;
+      if (!tutorial.canPerform('PLAY_SKILL_OR_OVERWRITE')) return;
       setConfirmSkillCard(card);
       return;
     }
@@ -255,6 +270,8 @@ export default function App() {
       if (!ok) break;
     }
     setSelectedToDiscard([]);
+    // ฝั่ง Server (autoFinishEndPhaseIfReady) จะจบเทิร์นให้เมื่อทิ้งครบและไม่มี pendingAction
+    // ส่วน Tutorial END_TURN จะถูก complete อัตโนมัติใน useEffect เมื่อ activePlayerId เปลี่ยน
   };
 
   const handleSubmitPending = async (answer: PendingAnswer) => {
@@ -303,11 +320,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowDebug((v) => !v)}
-              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs transition ${
-                showDebug
-                  ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
-              }`}
+              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs transition ${showDebug
+                ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
+                : 'border-slate-700 bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+                }`}
             >
               {showDebug ? 'Debug: ON' : 'Debug: OFF'}
             </button>
@@ -327,16 +343,15 @@ export default function App() {
                 isSetupBlocked
               }
               onClick={async () => {
-                const isEndingTurn = state.phase === 'END';
-                if (isEndingTurn && !tutorial.canPerform('END_TURN')) return;
+                const wasEndPhase = state.phase === 'END' || mustDiscard;
+                if (wasEndPhase && !tutorial.canPerform('END_TURN')) return;
                 const ok = await runAction('/game/next-phase');
-                if (ok && isEndingTurn) tutorial.completeAction('END_TURN');
+                if (ok && wasEndPhase) tutorial.completeAction('END_TURN');
               }}
-              className={`cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 ${
-                highlightNextPhase
-                  ? 'animate-pulse ring-2 ring-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.65)]'
-                  : ''
-              }`}
+              className={`cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 ${highlightNextPhase
+                ? 'animate-pulse ring-2 ring-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.65)]'
+                : ''
+                }`}
             >
               {isMulliganPhase
                 ? 'รอ Mulligan'
@@ -458,13 +473,18 @@ export default function App() {
               isSelectingCardToPlay={Boolean(selectedCardToPlay)}
               onSelectSlot={async (slotIndex) => {
                 if (isSetupBlocked || !selectedCardToPlay) return;
-                if (!tutorial.canPerform('PLAY_CHAR')) return;
+                const isOverwrite = Boolean(myPlayer.slots[slotIndex]);
+                const actionKind = isOverwrite ? 'PLAY_SKILL_OR_OVERWRITE' : 'PLAY_CHAR';
+
+                if (!tutorial.canPerform(actionKind)) return;
                 const ok = await runAction('/game/play', {
                   instanceId: selectedCardToPlay,
                   slotIndex,
                 });
                 setSelectedCardToPlay(null);
-                if (ok) tutorial.completeAction('PLAY_CHAR');
+                if (ok) {
+                  tutorial.completeAction(actionKind);
+                }
               }}
               onAttackSlot={(slotIndex) => handleFieldAction('/unit/attack', { slotIndex })}
               onToggleRestSlot={(slotIndex) => handleFieldAction('/unit/toggle-rest', { slotIndex })}
@@ -516,14 +536,20 @@ export default function App() {
         onCloseReplaceCmd={() => setReplacingCmdSlot(null)}
         onCloseConfirmSkill={() => setConfirmSkillCard(null)}
         onConfirmSkillPlay={async (instanceId) => {
-          if (isSetupBlocked || !tutorial.canPerform('PLAY_SKILL')) return;
+          if (isSetupBlocked || !tutorial.canPerform('PLAY_SKILL_OR_OVERWRITE')) return;
           const ok = await runAction('/game/play', { instanceId });
-          if (ok) tutorial.completeAction('PLAY_SKILL');
+          if (ok) {
+            setConfirmSkillCard(null);
+            tutorial.completeAction('PLAY_SKILL_OR_OVERWRITE');
+          }
         }}
         onReplaceCommand={async (slotIndex, discardInstanceId) => {
           if (isSetupBlocked || !tutorial.canPerform('REPLACE_CMD')) return;
           const ok = await runAction('/unit/replace-command', { slotIndex, discardInstanceId });
-          if (ok) tutorial.completeAction('REPLACE_CMD');
+          if (ok) {
+            setReplacingCmdSlot(null);
+            tutorial.completeAction('REPLACE_CMD');
+          }
         }}
         onSubmitPending={handleSubmitPending}
       />
@@ -538,9 +564,11 @@ export default function App() {
         notice={tutorial.notice}
         onPrev={tutorial.prevStep}
         onNext={tutorial.nextStep}
+        onSkip={tutorial.skipStep}
         onClose={() => void handleLeaveRoom()}
       />
 
+      <TriggerBanner logs={state.logs} />
       <ToastStack toasts={toasts} />
     </div>
   );

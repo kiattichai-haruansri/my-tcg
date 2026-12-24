@@ -303,10 +303,11 @@ function applyTutorialPreset(state: GameState) {
 
     const char1 = takeTutorialCard(p1Pool, ['CHAR_01'], 'Character');
     const skill1 = takeTutorialCard(p1Pool, ['SKL_02'], 'Skill');
-    const cmdFodder = takeTutorialCard(p1Pool, ['CMD_01', 'CMD_02'], 'Command');
+    const fodder1 = takeTutorialCard(p1Pool, ['CHAR_03', 'SKL_01'], 'Character') ?? p1Pool.shift();
     const char2 = takeTutorialCard(p1Pool, ['CHAR_02'], 'Character');
+    const extraChar = takeTutorialCard(p1Pool, ['CHAR_04', 'CHAR_05'], 'Character') ?? p1Pool.shift();
 
-    const presetHand = [char1, skill1, cmdFodder, char2].filter(Boolean) as CardInstance[];
+    const presetHand = [char1, skill1, fodder1, char2, extraChar].filter(Boolean) as CardInstance[];
     if (presetHand.length > 0) {
         p1.hand = presetHand;
     }
@@ -342,13 +343,59 @@ function applyTutorialPreset(state: GameState) {
     state.phase = 'MAIN';
     state.activePlayerId = 'P1';
     state.setupPhase = 'DONE';
-    state.logs.push('Tutorial: ล็อกมือ P1 (CHAR_01, SKL_02, CMD_01, CHAR_02) และเป้า P2 (CHAR_04) แล้ว');
+    state.logs.push('Tutorial: จัดมือ P1 (5 ใบสำหรับลง/เปลี่ยน Cmd/Skill/ลงทับ) และเป้า P2 แล้ว');
 }
 
 function clearTutorialTimer(room: Room) {
     if (room.tutorialTimer) {
         clearTimeout(room.tutorialTimer);
         room.tutorialTimer = undefined;
+    }
+}
+
+function discardCardFromHand(state: GameState, playerId: PlayerId, instanceId: string) {
+    const player = state.players[playerId];
+    if (!player) {
+        throw new Error('ไม่พบข้อมูลผู้เล่น');
+    }
+
+    const idx = player.hand.findIndex((c) => c.instanceId === instanceId);
+    if (idx === -1) {
+        throw new Error('ไม่พบการ์ดบนมือที่ต้องการทิ้ง');
+    }
+
+    const [discarded] = player.hand.splice(idx, 1);
+    if (!discarded) {
+        throw new Error('ไม่สามารถทิ้งการ์ดได้');
+    }
+
+    if (Array.isArray(player.discard)) {
+        player.discard.push(discarded);
+    }
+
+    state.logs.push(`${playerId} ทิ้ง ${discarded.card.name}`);
+}
+
+function hasExcessHand(state: GameState, playerId: string): boolean {
+    const player = state.players[playerId as PlayerId];
+    if (!player) return false;
+    return player.hand.length > player.maxHandSize;
+}
+
+function autoFinishEndPhaseIfReady(room: Room) {
+    let guard = 0;
+    while (
+        room.state.phase === 'END' &&
+        !room.state.winnerId &&
+        !room.state.pendingAction &&
+        guard < 4
+    ) {
+        const activeId = room.state.activePlayerId as PlayerId;
+        if (hasExcessHand(room.state, activeId)) {
+            break;
+        }
+        nextPhase(room.state);
+        guard++;
     }
 }
 
@@ -414,6 +461,7 @@ function scheduleTutorialP2(room: Room) {
             }
 
             nextPhase(room.state);
+            autoFinishEndPhaseIfReady(room);
             guard++;
         }
 
@@ -633,6 +681,43 @@ const app = new Elysia()
             }),
         }
     )
+    .post(
+        '/rooms/:roomId/hand/discard',
+        ({ params, body, set }) => {
+            const authRes = authorizeRoom(params.roomId, body.token, set);
+            if (!authRes.ok) return authRes.error;
+            const { auth } = authRes;
+
+            const turnBlock = ensureTurnReady(auth, set);
+            if (turnBlock) return turnBlock;
+
+            const prevActive = auth.room.state.activePlayerId;
+
+            try {
+                discardCardFromHand(auth.room.state, auth.viewerId, body.instanceId);
+            } catch (err) {
+                set.status = 400;
+                return { error: err instanceof Error ? err.message : 'ทิ้งการ์ดไม่สำเร็จ' };
+            }
+
+            if (auth.room.state.phase === 'END') {
+                autoFinishEndPhaseIfReady(auth.room);
+            }
+
+            broadcastRoom(auth.room);
+            if (auth.room.state.activePlayerId !== prevActive) {
+                scheduleTutorialP2(auth.room);
+            }
+            return sanitizeStateForViewer(auth.room.state, auth.viewerId);
+        },
+        {
+            params: RoomParamsSchema,
+            body: t.Object({
+                token: t.String({ minLength: 1 }),
+                instanceId: t.String({ minLength: 1 }),
+            }),
+        }
+    )
     .get(
         '/rooms/:roomId/state',
         ({ params, query, set }) => {
@@ -717,9 +802,18 @@ const app = new Elysia()
             const turnBlock = ensureTurnReady(auth, set);
             if (turnBlock) return turnBlock;
 
+            const prevPhase = auth.room.state.phase;
+            const prevActive = auth.room.state.activePlayerId;
+
             nextPhase(auth.room.state);
+            if (prevPhase === 'END' || auth.room.state.phase === 'END') {
+                autoFinishEndPhaseIfReady(auth.room);
+            }
+
             broadcastRoom(auth.room);
-            scheduleTutorialP2(auth.room);
+            if (auth.room.state.activePlayerId !== prevActive) {
+                scheduleTutorialP2(auth.room);
+            }
             return sanitizeStateForViewer(auth.room.state, auth.viewerId);
         },
         {
@@ -798,9 +892,13 @@ const app = new Elysia()
             const pendingBlock = ensurePendingActor(auth, set);
             if (pendingBlock) return pendingBlock;
 
+            const prevActive = auth.room.state.activePlayerId;
             resolvePendingAction(auth.room.state, auth.viewerId, answer);
+            autoFinishEndPhaseIfReady(auth.room);
             broadcastRoom(auth.room);
-            scheduleTutorialP2(auth.room);
+            if (auth.room.state.activePlayerId !== prevActive) {
+                scheduleTutorialP2(auth.room);
+            }
             return sanitizeStateForViewer(auth.room.state, auth.viewerId);
         },
         {

@@ -18,26 +18,25 @@ export function useTutorialRunner(
 
   const step = enabled ? TUTORIAL_STEPS[Math.min(stepIndex, TUTORIAL_STEPS.length - 1)] : null;
   const isCompleted = enabled && stepIndex >= TUTORIAL_STEPS.length;
-  const isLockedByAction = Boolean(enabled && step && !isCompleted && step.expect);
+  const isLockedByAction = Boolean(
+    enabled && step && !isCompleted && step.expect && step.expect !== 'TRIGGER_ACK'
+  );
 
   const canPerform = (kind: TutorialActionKind): boolean => {
     if (!enabled || !step || isCompleted) return true;
 
     if (step.requireTurn && gameState?.activePlayerId !== step.requireTurn) {
-      setNotice(`รอ ${step.requireTurn} เล่นให้เสร็จก่อน (ตอนนี้เป็นตา ${gameState?.activePlayerId})`);
+      setNotice(`รอ ${step.requireTurn} เล่นให้เสร็จก่อน (ตอนนี้ตา ${gameState?.activePlayerId})`);
       return false;
     }
     if (gameState?.activePlayerId !== myId && kind !== 'END_TURN') {
       setNotice('ตอนนี้ไม่ใช่เทิร์นของคุณ');
       return false;
     }
-
-    // ถ้าเป็นโหมด freePlay ให้กดเล่นทุกอย่างได้ตามปกติ (แต่ปุ่ม "ถัดไป" ยังล็อกรอ step.expect อยู่)
     if (step.freePlay) {
       setNotice(null);
       return true;
     }
-
     if (!step.expect) {
       setNotice('กด "ถัดไป" ในกล่อง Tutorial เพื่อไปต่อ');
       return false;
@@ -60,10 +59,15 @@ export function useTutorialRunner(
 
   const nextStep = () => {
     if (!step || isCompleted) return;
-    if (step.expect) {
-      setNotice(`ต้องทำ "${step.title}" ในเกมให้เสร็จก่อนจึงจะไปต่อได้`);
+    if (step.expect && step.expect !== 'TRIGGER_ACK') {
+      setNotice(`ทำ "${step.title}" ในเกมให้เสร็จก่อน หรือกด "ข้ามขั้น" หากการ์ดไม่เอื้อ`);
       return;
     }
+    setNotice(null);
+    setStepIndex((i) => Math.min(TUTORIAL_STEPS.length, i + 1));
+  };
+
+  const skipStep = () => {
     setNotice(null);
     setStepIndex((i) => Math.min(TUTORIAL_STEPS.length, i + 1));
   };
@@ -83,6 +87,7 @@ export function useTutorialRunner(
     canPerform,
     completeAction,
     nextStep,
+    skipStep,
     prevStep,
   };
 }

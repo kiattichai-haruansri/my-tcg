@@ -1,110 +1,111 @@
 export type TutorialActionKind =
-    | 'PLAY_CHAR'
-    | 'REPLACE_CMD'
-    | 'PLAY_SKILL'
-    | 'ATTACK_UNIT'
-    | 'END_TURN';
+  | 'MULLIGAN'
+  | 'PLAY_CHAR'
+  | 'REPLACE_CMD'
+  | 'ATTACK_UNIT'
+  | 'TRIGGER_ACK'
+  | 'PLAY_SKILL_OR_OVERWRITE'
+  | 'END_TURN';
 
 export interface TutorialHighlight {
-    /** เช่น 'CHAR_01' หรือ 'SKL_02' */
-    handCardId?: string;
-    /** ช่องที่อยากให้เรืองแสงฝั่งเรา (0, 1, 2) */
-    mySlotIndex?: number;
-    /** ไฮไลต์ปุ่มเปลี่ยน Command */
-    replaceCmdSlot?: number;
-    /** ไฮไลต์ปุ่ม Next Phase / จบเทิร์น */
-    nextPhaseBtn?: boolean;
+  handCardId?: string;
+  mySlotIndex?: number;
+  replaceCmdSlot?: number;
+  nextPhaseBtn?: boolean;
 }
 
 export interface TutorialStep {
-    id: string;
-    turnHint: number;
-    title: string;
-    description: string;
-    tip?: string;
-    expect?: TutorialActionKind;
-    freePlay?: boolean;
-    requireTurn?: 'P1' | 'P2';
-    highlight?: TutorialHighlight;
+  id: string;
+  turnHint: number;
+  title: string;
+  description: string;
+  tip?: string;
+  expect?: TutorialActionKind;
+  freePlay?: boolean;
+  requireTurn?: 'P1' | 'P2';
+  highlight?: TutorialHighlight;
 }
 
 export const TUTORIAL_STEPS: TutorialStep[] = [
-    {
-        id: 'board-intro',
-        turnHint: 1,
-        title: 'โครงสร้างบอร์ดและเป้าหมาย',
-        description:
-            'เป้าหมายคือเก็บแต้มให้ครบตามกำหนด แต่ละเลนมี Character ทับบน Command และแยกกอง Main Deck กับ Command Deck',
-        tip: 'ขั้นนี้ไม่มี action บังคับ กดถัดไปเพื่อเริ่มเทิร์น 1',
-    },
-    {
-        id: 't1-play-char',
-        turnHint: 1,
-        title: 'T1 · ลง Character ช่องแรก',
-        description:
-            'เลือก Character จากมือแล้วคลิกช่องว่างบนสนามฝั่งคุณ (เทียบสีที่ตีได้และแพ้ทางกับฝั่งตรงข้าม)',
-        expect: 'PLAY_CHAR',
-        requireTurn: 'P1',
-        highlight: { handCardId: 'CHAR_01', mySlotIndex: 0 }
-    },
-    {
-        id: 't1-replace-cmd',
-        turnHint: 1,
-        title: 'T1 · เปลี่ยน Command',
-        description:
-            'กดปุ่มเปลี่ยน Command ใต้ช่องตัวละคร แล้วเลือกทิ้งการ์ดจากมือ 1 ใบเพื่อแทนที่ Command',
-        expect: 'REPLACE_CMD',
-        requireTurn: 'P1',
-        highlight: { replaceCmdSlot: 0 }
-    },
-    {
-        id: 't1-play-skill',
-        turnHint: 1,
-        title: 'T1 · ใช้ Skill แก้เกม',
-        description:
-            'กดการ์ด Skill จากมือแล้วยืนยันใน Modal หากมีหน้าต่างเลือกเป้าให้เลือกให้เสร็จ',
-        expect: 'PLAY_SKILL',
-        requireTurn: 'P1',
-        highlight: { handCardId: 'SKL_02' }
-    },
-    {
-        id: 't1-end-turn',
-        turnHint: 1,
-        title: 'T1 · จบเทิร์น (รอ P2 Auto)',
-        description:
-            'กด Next Phase จนถึงจบเทิร์น ระบบจะให้ P2 ลงตัวละครเพิ่มและวนกลับมาเป็นเทิร์น 2 ของคุณ',
-        expect: 'END_TURN',
-        requireTurn: 'P1',
-        highlight: { nextPhaseBtn: true }
-    },
-    {
-        id: 't2-attack-or-setup',
-        turnHint: 2,
-        title: 'T2 · จัดบอร์ดและสั่งโจมตี',
-        description:
-            'เทิร์นนี้คุณลง Character หรือปรับ Command เพิ่มได้อิสระ เมื่อพร้อมแล้วลองสั่งโจมตี 1 ครั้งเพื่อปลดล็อกขั้นถัดไป',
-        tip: 'กดโจมตีที่ยูนิตฝั่งคุณ (สถานะ Stand) เพื่อไปต่อ',
-        expect: 'ATTACK_UNIT',
-        freePlay: true, // ลงการ์ด / ใช้สกิล / เปลี่ยน Cmd ได้หมด ไม่โดนบล็อก
-        requireTurn: 'P1',
-    },
-    {
-        id: 't2-end-turn',
-        turnHint: 2,
-        title: 'T2 · จบเทิร์นเข้าสู่ T3',
-        description:
-            'กด Next Phase จนจบเทิร์น 2 เพื่อให้ P2 เดินต่ออีก 1 รอบ',
-        expect: 'END_TURN',
-        requireTurn: 'P1',
-    },
-    {
-        id: 't3-finish-play',
-        turnHint: 3,
-        title: 'T3 · เล่นอิสระและจบบทเรียน',
-        description:
-            'ในเทิร์น 3 คุณสามารถลงตัวละคร เปลี่ยน Command ใช้ Skill และโจมตีได้อิสระ กดจบเทิร์นเมื่อพร้อมเพื่อจบบทเรียน',
-        expect: 'END_TURN',
-        freePlay: true, // ไม่โดนบังคับจบเทิร์นทันที
-        requireTurn: 'P1',
-    },
+  {
+    id: 'goal-and-decks',
+    turnHint: 1,
+    title: '1. เป้าหมาย & กองการ์ด',
+    description:
+      'เก็บแต้ม (Score) ให้ถึงเป้าก่อนคู่แข่ง โดยแยกกอง Main Deck (ตัวละคร/สกิล) กับ Command Deck (คำสั่งเพิ่มแต้ม)',
+    tip: 'กดถัดไปเพื่อดูเฟสเปลี่ยนมือเริ่มต้น',
+  },
+  {
+    id: 'mulligan-intro',
+    turnHint: 1,
+    title: '2. Mulligan (มือเริ่มต้น)',
+    description:
+      'เลือกการ์ดบนมือที่อยากเปลี่ยนแล้วกดยืนยัน หรือกด "เก็บมือเดิม" หากมือพร้อมแล้ว',
+    tip: 'ถ้าเกมผ่านพ้น Mulligan ไปแล้ว สามารถกด "ข้ามขั้น" ได้ทันที',
+    expect: 'MULLIGAN',
+    freePlay: true,
+  },
+  {
+    id: 'quota-play-char',
+    turnHint: 1,
+    title: '3. โควตา & ลง Character',
+    description:
+      'จำนวนตัวละครบนสนามจำกัดตามเทิร์น (1→2→3) เทียบสีที่ตีได้/แพ้ทาง แล้วคลิกลงช่องที่ไฮไลต์',
+    expect: 'PLAY_CHAR',
+    requireTurn: 'P1',
+    highlight: { handCardId: 'CHAR_01', mySlotIndex: 0 },
+  },
+  {
+    id: 'cmd-and-replace',
+    turnHint: 1,
+    title: '4. Command & เปลี่ยน Cmd',
+    description:
+      'Command อยู่ใต้ Character เพื่อทำแต้ม กด "เปลี่ยน Cmd" เพื่อแลกการ์ดจากมือมาอัปเกรด (ถ้ามีปุ่มใช้ Cmd กดได้ใน MAIN)',
+    expect: 'REPLACE_CMD',
+    requireTurn: 'P1',
+    highlight: { replaceCmdSlot: 0 },
+  },
+  {
+    id: 'attack-phase',
+    turnHint: 1,
+    title: '5. ATTACK Phase & โจมตี',
+    description:
+      'กด Next Phase จนเข้า ATTACK แล้วกด "⚔️ โจมตี" ที่ยูนิต STAND ของคุณ (หลังตีจะกลายเป็น REST)',
+    expect: 'ATTACK_UNIT',
+    freePlay: true,
+    requireTurn: 'P1',
+    highlight: { nextPhaseBtn: true },
+  },
+  {
+    id: 'trigger-banner',
+    turnHint: 1,
+    title: '6. Trigger & เอฟเฟกต์กลางจอ',
+    description:
+      'เมื่อการ์ดมี Trigger ทำงาน ระบบจะเด้งแบนเนอร์กลางจอให้เห็นว่าจบตอนไหนและเกิดผลอะไร',
+    tip: 'ขั้นนี้เน้นดูจังหวะ ไม่ล็อก action — กดถัดไปได้เลย',
+    expect: 'TRIGGER_ACK',
+    freePlay: true,
+  },
+  {
+    id: 'overwrite-and-skill',
+    turnHint: 2,
+    title: '7. ลงทับ (Overwrite) & Skill',
+    description:
+      'ใช้ Skill จากมือเพื่อแก้เกม หรือลง Character ทับช่องเดิมที่ยัง STAND เมื่อโควตา/สถานการณ์บีบ',
+    expect: 'PLAY_SKILL_OR_OVERWRITE',
+    freePlay: true,
+    requireTurn: 'P1',
+    highlight: { handCardId: 'SKL_02' },
+  },
+  {
+    id: 'end-phase-hand-limit',
+    turnHint: 2,
+    title: '8. End Phase & ลิมิตมือ',
+    description:
+      'ตอนจบเทิร์นถ้าการ์ดบนมือเกินลิมิต ต้องเลือกทิ้งให้ครบก่อน แล้วกดจบเทิร์นเพื่อส่งต่อให้ P2',
+    expect: 'END_TURN',
+    freePlay: true,
+    requireTurn: 'P1',
+    highlight: { nextPhaseBtn: true },
+  },
 ];
