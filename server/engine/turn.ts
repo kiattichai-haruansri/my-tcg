@@ -31,12 +31,18 @@ export function createEffectContextCallbacks(state: GameState, player: PlayerSta
     };
 }
 
+/**
+ * แยกการ resolve Trigger ออกจาก switchTurn ซ้อน:
+ * - deferEndTurn = true ใช้ตอนเปิดเจอในลูปเริ่มเทิร์น (บวกแต้ม + ลงดรอป + รัน hook ให้เสร็จก่อน แล้วค่อยจบเทิร์นหลังลูป)
+ * - deferEndTurn = false/undefined ใช้ตอนเปิดเจอระหว่างเทิร์น (บวกแต้ม + ลงดรอป + เช็กชนะ + ตัดจบเทิร์นทันที)
+ */
 export function resolveTriggeredCommand(
     state: GameState,
     player: PlayerState,
     unit: UnitOnField,
     slotIndex: number,
-    cmd: CardInstance
+    cmd: CardInstance,
+    options?: { deferEndTurn?: boolean }
 ): boolean {
     const trigPoints = cmd.card.points ?? 5;
     player.score += trigPoints;
@@ -44,20 +50,34 @@ export function resolveTriggeredCommand(
     unit.attachedCommand = null;
 
     const callbacks = createEffectContextCallbacks(state, player);
+    const endTurnCallback = options?.deferEndTurn ? undefined : callbacks.endTurn;
+
     const handledCustom = onCommandTrigger[cmd.card.id]?.({
         state,
         playerId: player.id,
         slotIndex,
         card: cmd,
-        ...callbacks,
+        popTopCommand: callbacks.popTopCommand,
+        resolveTrigger: callbacks.resolveTrigger,
+        ...(endTurnCallback ? { endTurn: endTurnCallback } : {}),
     });
 
-    if (handledCustom) return true;
+    if (checkWinner(state, player)) return true;
+
+    if (handledCustom) {
+        if (!options?.deferEndTurn && !state.pendingAction && state.activePlayerId === player.id) {
+            switchTurn(state, player.id);
+        }
+        return true;
+    }
 
     state.logs.push(
         `[${player.id}] ⚡ TRIGGER! "${cmd.card.name}" ได้ +${trigPoints} แต้มทันที (รวม ${player.score}/${player.targetScore}) → หลุดลง Command Drop และตัดจบเทิร์น!`
     );
-    if (!checkWinner(state, player)) switchTurn(state, player.id);
+
+    if (!options?.deferEndTurn) {
+        switchTurn(state, player.id);
+    }
     return true;
 }
 
@@ -70,6 +90,31 @@ export function switchTurn(state: GameState, currentPlayerId: string) {
     state.turnNumber += 1;
     nextPlayer.turnCount += 1;
     state.phase = 'START';
+
+    // 1) นับแต้มต้นเทิร์น (ก่อน Stand และก่อนติด Command ใหม่)
+    let gained = 0;
+    for (const unit of nextPlayer.slots) {
+        if (!unit) continue;
+        if (!unit.isRest && unit.attachedCommand) {
+            gained += unit.attachedCommand.card.points ?? 1;
+        }
+    }
+
+    const penalty = nextPlayer.endTurnScorePenalty ?? 0;
+    if (penalty > 0) {
+        gained = Math.max(0, gained - penalty);
+        nextPlayer.endTurnScorePenalty = 0;
+        state.logs.push(`[${nextPlayer.id}] ผลจาก SKL_04: แต้มต้นเทิร์นถูกหัก -${penalty}`);
+    }
+
+    nextPlayer.score += gained;
+    state.logs.push(
+        `[${nextPlayer.id}] นับแต้มต้นเทิร์น +${gained} แต้ม (รวม ${nextPlayer.score}/${nextPlayer.targetScore})`
+    );
+    if (checkWinner(state, nextPlayer)) return;
+
+    // 2) Stand + รีเซ็ตสถานะ + เติม Command ให้ครบทุกช่องก่อน (เก็บ Trigger ไว้ resolve หลังลูป)
+    const deferredTriggers: { slotIndex: number; unit: UnitOnField; cmd: CardInstance }[] = [];
 
     for (let slotIndex = 0; slotIndex < nextPlayer.slots.length; slotIndex++) {
         const unit = nextPlayer.slots[slotIndex];
@@ -86,8 +131,8 @@ export function switchTurn(state: GameState, currentPlayerId: string) {
                     `[${nextPlayer.id}] เริ่มเทิร์น: ติด Command "${nextCmd.card.name}" ให้ ${unit.character.card.name}`
                 );
                 if (nextCmd.card.isTrigger) {
-                    resolveTriggeredCommand(state, nextPlayer, unit, slotIndex, nextCmd);
-                    return;
+                    deferredTriggers.push({ slotIndex, unit, cmd: nextCmd });
+                    continue;
                 }
                 onCommandPlay[nextCmd.card.id]?.({
                     state,
@@ -97,6 +142,23 @@ export function switchTurn(state: GameState, currentPlayerId: string) {
                 });
             }
         }
+    }
+
+    // 3) Resolve Trigger ที่เปิดได้ตอนเริ่มเทิร์นให้ครบก่อน แล้วค่อยตัดสินใจจบเทิร์น
+    if (deferredTriggers.length > 0) {
+        for (const item of deferredTriggers) {
+            resolveTriggeredCommand(state, nextPlayer, item.unit, item.slotIndex, item.cmd, {
+                deferEndTurn: true,
+            });
+            if (state.winnerId) return;
+        }
+        state.logs.push(
+            `[${nextPlayer.id}] ⏭️ เปิดได้ Trigger ตอนเริ่มเทิร์น → ตัดจบเทิร์นทันที!`
+        );
+        if (!state.pendingAction && state.activePlayerId === nextPlayerId) {
+            switchTurn(state, nextPlayerId);
+        }
+        return;
     }
 
     drawCard(state, nextPlayerId, 1);
@@ -133,29 +195,9 @@ export function nextPhase(state: GameState) {
         return;
     }
 
-    let gained = 0;
-    for (const unit of player.slots) {
-        if (!unit) continue;
-        if (!unit.isRest && unit.attachedCommand) {
-            gained += unit.attachedCommand.card.points ?? 1;
-        }
-    }
-
     enqueueEndTurnUnitEffects(state, playerId);
     runtime(state).queue.drain(state);
     if (state.pendingAction) return;
-
-    const penalty = player.endTurnScorePenalty ?? 0;
-    if (penalty > 0) {
-        gained = Math.max(0, gained - penalty);
-        player.endTurnScorePenalty = 0;
-        state.logs.push(`[${playerId}] ผลจาก SKL_04: แต้มจบเทิร์นถูกหัก -${penalty}`);
-    }
-
-    player.score += gained;
-    state.logs.push(
-        `[${playerId}] นับแต้มจบเทิร์น +${gained} แต้ม (รวม ${player.score}/${player.targetScore})`
-    );
 
     if (checkWinner(state, player)) return;
     switchTurn(state, playerId);

@@ -34,6 +34,13 @@ type CommandLocationInfo = {
   points?: number;
 };
 
+function getColorStyle(color?: string): string {
+  if (color && Object.prototype.hasOwnProperty.call(COLOR_STYLES, color)) {
+    return COLOR_STYLES[color as keyof typeof COLOR_STYLES];
+  }
+  return 'border-slate-600';
+}
+
 function findCommandLocation(
   state: GameState,
   instanceId: string
@@ -146,7 +153,7 @@ export function GameModals({
             </div>
             <div className="flex flex-wrap gap-2.5">
               {viewingPile.cards.map((item) => (
-                <div key={item.instanceId} className={`w-40 rounded-lg border-2 bg-slate-800/90 p-2.5 ${COLOR_STYLES[item.card.color]}`}>
+                <div key={item.instanceId} className={`w-40 rounded-lg border-2 bg-slate-800/90 p-2.5 ${getColorStyle(item.card.color)}`}>
                   <div className="text-[10px] text-slate-300">{item.card.type}</div>
                   <div className="mt-1 text-xs font-bold text-white">{item.card.name}</div>
                   <p className="mt-1 text-[10px] text-slate-200">{item.card.text}</p>
@@ -186,7 +193,7 @@ export function GameModals({
                     await onReplaceCommand(replacingCmdSlot, item.instanceId);
                     onCloseReplaceCmd();
                   }}
-                  className={`w-40 cursor-pointer rounded-lg border-2 bg-slate-800/90 p-2.5 text-left hover:border-amber-400 ${COLOR_STYLES[item.card.color]}`}
+                  className={`w-40 cursor-pointer rounded-lg border-2 bg-slate-800/90 p-2.5 text-left hover:border-amber-400 ${getColorStyle(item.card.color)}`}
                 >
                   <div className="text-[10px] text-slate-300">{item.card.type}</div>
                   <div className="mt-1 text-xs font-bold text-white">{item.card.name}</div>
@@ -237,8 +244,7 @@ export function GameModals({
                 {pendingObj.cards.map((item) => (
                   <div
                     key={item.instanceId}
-                    className={`w-44 rounded-lg border-2 bg-slate-800 p-2.5 text-left ${COLOR_STYLES[item.card.color] ?? 'border-slate-600'
-                      }`}
+                    className={`w-44 rounded-lg border-2 bg-slate-800 p-2.5 text-left ${getColorStyle(item.card.color)}`}
                   >
                     <div className="text-[10px] text-slate-300">{item.card.type}</div>
                     <div className="mt-0.5 text-xs font-bold text-white">{item.card.name}</div>
@@ -295,10 +301,7 @@ export function GameModals({
                         ? `ติดกับ: ${cmdLoc.characterName}${cmdLoc.points != null ? ` · ${cmdLoc.points} แต้ม` : ''}`
                         : opt.subtitle ?? null;
 
-                      const colorStyle =
-                        opt.color && opt.color in COLOR_STYLES
-                          ? COLOR_STYLES[opt.color as keyof typeof COLOR_STYLES]
-                          : 'border-slate-600';
+                      const colorStyle = getColorStyle(opt.color);
 
                       return (
                         <button
@@ -398,6 +401,9 @@ export function GameModals({
                         {isMine ? 'เรา' : 'ศัตรู'} ({opt.ownerId}) · ช่อง {opt.slotIndex + 1}
                       </div>
                       <div className="text-xs font-bold text-white">{opt.label}</div>
+                      {opt.sublabel && (
+                        <div className="mt-0.5 text-[10px] text-slate-300">{opt.sublabel}</div>
+                      )}
                       {(charName || cmdName) && (
                         <div className="mt-1 text-[10px] text-amber-300">
                           {charName ? `ตัวละคร: ${charName}` : ''}

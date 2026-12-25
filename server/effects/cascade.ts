@@ -116,12 +116,13 @@ export function clearOpponentCommandsAndEndTurn({
 
     const label = card ? `${card.card.id} (${card.card.name})` : 'Trigger ล้าง Command';
     state.logs.push(
-        `[${playerId}] 💥 ${label} ทำงาน: ถอด Command ของ ${oppId} ${droppedCommands.length} ใบลงดรอป และบังคับจบเทิร์น`
+        `[${playerId}] 💥 ${label} ทำงาน: ถอด Command ของ ${oppId} ${droppedCommands.length} ใบลงดรอป` +
+            (endTurn ? ' และบังคับจบเทิร์น' : ' (รอจบเทิร์นหลังลูปเริ่มเทิร์น)')
     );
 
     const finishTurn = () => {
         if (endTurn) endTurn();
-        else state.phase = 'END';
+        else if (state.phase !== 'START') state.phase = 'END';
     };
 
     runtime(state).queue.requestEndTurn(finishTurn);

@@ -25,11 +25,17 @@ export function useTutorialRunner(
   const canPerform = (kind: TutorialActionKind): boolean => {
     if (!enabled || !step || isCompleted) return true;
 
+    // อนุญาตให้ END_TURN ผ่านได้แม้ activePlayerId เพิ่งเปลี่ยนจาก auto-end / Trigger
+    if (kind === 'END_TURN' && step.expect === 'END_TURN') {
+      setNotice(null);
+      return true;
+    }
+
     if (step.requireTurn && gameState?.activePlayerId !== step.requireTurn) {
       setNotice(`รอ ${step.requireTurn} เล่นให้เสร็จก่อน (ตอนนี้ตา ${gameState?.activePlayerId})`);
       return false;
     }
-    if (gameState?.activePlayerId !== myId && kind !== 'END_TURN') {
+    if (gameState?.activePlayerId !== myId) {
       setNotice('ตอนนี้ไม่ใช่เทิร์นของคุณ');
       return false;
     }
@@ -59,7 +65,7 @@ export function useTutorialRunner(
 
   const nextStep = () => {
     if (!step || isCompleted) return;
-    if (step.expect && step.expect !== 'TRIGGER_ACK') {
+    if (step.expect && step.expect !== 'TRIGGER_ACK' && !step.freePlay) {
       setNotice(`ทำ "${step.title}" ในเกมให้เสร็จก่อน หรือกด "ข้ามขั้น" หากการ์ดไม่เอื้อ`);
       return;
     }

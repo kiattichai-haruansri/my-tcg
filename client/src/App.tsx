@@ -184,6 +184,9 @@ export default function App() {
   const myId = session.playerId;
   const oppId = myId === 'P1' ? 'P2' : 'P1';
   const myPlayer = state.players[myId]!;
+  const oppPlayer = state.players[oppId];
+  const myPenalty = myPlayer.endTurnScorePenalty ?? 0;
+  const oppPenalty = oppPlayer?.endTurnScorePenalty ?? 0;
   const isMyTurn = state.activePlayerId === myId;
   const excessHand = Math.max(0, myPlayer.hand.length - myPlayer.maxHandSize);
   const mustDiscard = state.phase === 'END' && excessHand > 0;
@@ -270,8 +273,6 @@ export default function App() {
       if (!ok) break;
     }
     setSelectedToDiscard([]);
-    // ฝั่ง Server (autoFinishEndPhaseIfReady) จะจบเทิร์นให้เมื่อทิ้งครบและไม่มี pendingAction
-    // ส่วน Tutorial END_TURN จะถูก complete อัตโนมัติใน useEffect เมื่อ activePlayerId เปลี่ยน
   };
 
   const handleSubmitPending = async (answer: PendingAnswer) => {
@@ -305,6 +306,22 @@ export default function App() {
             <span className="rounded bg-indigo-500/20 px-2 py-0.5 text-xs font-semibold text-indigo-300">
               Turn {state.turnNumber} • {state.activePlayerId} • {state.phase} Phase
             </span>
+            <span
+              title="แต้ม Command ของยูนิตที่ Stand จะคำนวณตอนเริ่มเทิร์นถัดไป (ก่อน Stand และติด Command ใหม่)"
+              className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
+            >
+              นับแต้มต้นเทิร์น • ตีหลุด Stand ได้ 1/เทิร์น
+            </span>
+            {myPenalty > 0 && (
+              <span className="rounded bg-rose-500/25 px-2 py-0.5 text-[11px] font-semibold text-rose-200">
+                SKL_04: เรา -{myPenalty} แต้มต้นเทิร์นหน้า
+              </span>
+            )}
+            {oppPenalty > 0 && (
+              <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
+                SKL_04: {oppId} -{oppPenalty} แต้มต้นเทิร์นหน้า
+              </span>
+            )}
             {isMulliganPhase && (
               <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300">
                 MULLIGAN
@@ -358,7 +375,7 @@ export default function App() {
                 : mustDiscard && isMyTurn
                   ? `ต้องทิ้งอีก ${excessHand} ใบ`
                   : state.phase === 'END'
-                    ? 'จบเทิร์น'
+                    ? 'จบเทิร์น (นับต้นเทิร์นหน้า)'
                     : 'Next Phase →'}
             </button>
             <button
@@ -377,6 +394,12 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {showDebug && (
+          <div className="shrink-0 rounded-lg border border-amber-500/40 bg-slate-900/95 px-3 py-1.5 font-mono text-[11px] text-amber-200">
+            Turn={state.turnNumber} | Active={state.activePlayerId} | Phase={state.phase} | Setup={state.setupPhase ?? 'DONE'} | Pending={state.pendingAction?.type ?? 'NONE'} | P1={state.players.P1?.score ?? 0}/{state.players.P1?.targetScore ?? 0} (pen:{state.players.P1?.endTurnScorePenalty ?? 0}) | P2={state.players.P2?.score ?? 0}/{state.players.P2?.targetScore ?? 0} (pen:{state.players.P2?.endTurnScorePenalty ?? 0})
+          </div>
+        )}
 
         <SetupModals
           state={state}
@@ -430,7 +453,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-left">
                 <p className="text-xs font-bold text-rose-300">
-                  End Phase: มือเกินลิมิต ({myPlayer.hand.length}/{myPlayer.maxHandSize})
+                  End Phase: มือเกินลิมิต ({myPlayer.hand.length}/{myPlayer.maxHandSize}) • แต้ม Command จะไปนับต้นเทิร์นถัดไป
                 </p>
                 <p className="text-[11px] text-slate-300">
                   คลิกการ์ดบนมือเพื่อเลือกทิ้งอีก {excessHand} ใบ (เลือกแล้ว {selectedToDiscard.length} ใบ)

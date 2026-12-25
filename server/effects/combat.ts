@@ -101,8 +101,18 @@ export function resolveAttackWithReactions(
             if (isWeak) {
                 const droppedCmd = detachAttachedCommand(state, defenderPlayerId, targetSlotIndex);
                 const cmdMsg = droppedCmd ? ` + Command "${droppedCmd.card.name}" หลุดลงดรอป!` : '';
+
+                // ตี Command หลุดสำเร็จ → ผู้โจมตี Stand กลับมาได้ 1 ครั้งต่อเทิร์น
+                const attackerExt = attacker as typeof attacker & { usedBonusStandTurn?: number };
+                let bonusStandMsg = '';
+                if (droppedCmd && attackerExt.usedBonusStandTurn !== state.turnNumber) {
+                    attacker.isRest = false;
+                    attackerExt.usedBonusStandTurn = state.turnNumber;
+                    bonusStandMsg = ' → ผู้โจมตี Stand กลับมาได้ (1/เทิร์น)!';
+                }
+
                 state.logs.push(
-                    `[${attackerPlayerId}] ⚔️ ช่อง ${targetSlotIndex + 1}: "${attacker.character.card.name}" ตี "${defender.character.card.name}" ด้วยธาตุ [${matchedElements.join(', ')}] → แพ้ทาง! เป้าหมายติด Rest${cmdMsg}`
+                    `[${attackerPlayerId}] ⚔️ ช่อง ${targetSlotIndex + 1}: "${attacker.character.card.name}" ตี "${defender.character.card.name}" ด้วยธาตุ [${matchedElements.join(', ')}] → แพ้ทาง! เป้าหมายติด Rest${cmdMsg}${bonusStandMsg}`
                 );
                 if (droppedCmd) {
                     enqueueCommandDropCascade(state, defenderPlayerId, targetSlotIndex, droppedCmd);

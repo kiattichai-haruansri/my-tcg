@@ -28,6 +28,29 @@ interface FieldZoneProps {
     onInspectCard: (info: InspectedCardInfo | null) => void;
 }
 
+function getRecentShiftSlots(logs: string[], ownerId: string): Set<number> {
+    const shifted = new Set<number>();
+    const recent = logs.slice(-25);
+    for (const line of recent) {
+        if (line.includes('คืนธาตุ') || line.includes('cleanupExpiredColorShifts')) {
+            shifted.clear();
+            continue;
+        }
+        const match = line.match(new RegExp(`\\[${ownerId}\\]\\s*🔄.*?ช่อง\\s*(\\d+)`));
+        if (match?.[1]) {
+            shifted.add(Number(match[1]) - 1);
+        }
+    }
+    return shifted;
+}
+
+function hasUsedBonusStandThisTurn(logs: string[], ownerId: string): boolean {
+    const recent = logs.slice(-15);
+    return recent.some(
+        (line) => line.includes(`[${ownerId}]`) && line.includes('Stand กลับมาได้')
+    );
+}
+
 function ElementDots({
     label,
     elements = [],
@@ -67,6 +90,7 @@ function UnitSlotCard({
     unit,
     slotIndex,
     isMine,
+    isShifted,
     oppUnit,
     canAttack,
     canActMain,
@@ -80,6 +104,7 @@ function UnitSlotCard({
     unit: UnitOnField | null;
     slotIndex: number;
     isMine: boolean;
+    isShifted: boolean;
     oppUnit: UnitOnField | null;
     canAttack: boolean;
     canActMain: boolean;
@@ -111,7 +136,7 @@ function UnitSlotCard({
                 attackElements: c.attackElements,
                 weaknesses: c.weaknesses,
             },
-            sourceLabel: `${isMine ? 'สนามเรา' : 'สนามคู่แข่ง'} · ช่อง ${slotIndex + 1}`,
+            sourceLabel: `${isMine ? 'สนามเรา' : 'สนามคู่แข่ง'} · ช่อง ${slotIndex + 1}${isShifted ? ' · ธาตุสลับชั่วคราว' : ''}`,
             attachedCommand: cmd
                 ? {
                     id: cmd.card.id,
@@ -168,7 +193,19 @@ function UnitSlotCard({
         >
             <div className="flex items-start justify-between gap-1">
                 <div className="min-w-0">
-                    <div className="truncate text-xs font-bold text-white">{charCard.name}</div>
+                    <div className="flex items-center gap-1">
+                        <span className="truncate text-xs font-bold text-white">{charCard.name}</span>
+                        {isShifted && (
+                            <span className="shrink-0 rounded bg-fuchsia-500/30 px-1 py-0.5 text-[9px] font-bold text-fuchsia-200">
+                                SHIFT
+                            </span>
+                        )}
+                        {unit.isRest && (
+                            <span className="shrink-0 rounded bg-slate-700 px-1 py-0.5 text-[9px] font-semibold text-slate-300">
+                                REST
+                            </span>
+                        )}
+                    </div>
                     <div className="truncate text-[11px] text-amber-300">
                         {cmdCard ? `CMD: ${cmdCard.name} (+${cmdCard.points ?? 1})` : 'ไม่มี CMD'}
                     </div>
@@ -248,6 +285,12 @@ export function FieldZone({
     const maxAllowedUnits = Math.min(3, Math.max(1, me.turnCount));
     const currentCount = me.slots.filter((s) => s !== null).length;
 
+    const oppShiftedSlots = getRecentShiftSlots(state.logs, oppId);
+    const myShiftedSlots = getRecentShiftSlots(state.logs, viewerId);
+    const myUsedBonusStand = hasUsedBonusStandThisTurn(state.logs, viewerId);
+    const oppPenalty = opp.endTurnScorePenalty ?? 0;
+    const myPenalty = me.endTurnScorePenalty ?? 0;
+
     const canPlayIntoSlot = (unit: UnitOnField | null) => {
         if (!isSelectingCardToPlay || !canActMain) return false;
         if (!unit) return currentCount < maxAllowedUnits;
@@ -259,9 +302,16 @@ export function FieldZone({
             {/* ฝั่งคู่แข่ง */}
             <div>
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                    <span>
-                        {oppId} · <strong className="text-amber-300">{opp.score}/{opp.targetScore} แต้ม</strong> · มือ {opp.hand.length}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span>
+                            {oppId} · <strong className="text-amber-300">{opp.score}/{opp.targetScore} แต้ม</strong> · มือ {opp.hand.length}
+                        </span>
+                        {oppPenalty > 0 && (
+                            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                                SKL_04 -{oppPenalty}
+                            </span>
+                        )}
+                    </div>
                     <div className="flex items-center gap-2">
                         <span>กองหลัก {opp.mainDeck.length} / CMD {opp.commandDeck.length}</span>
                         <button
@@ -287,6 +337,7 @@ export function FieldZone({
                             unit={unit}
                             slotIndex={idx}
                             isMine={false}
+                            isShifted={oppShiftedSlots.has(idx)}
                             oppUnit={me.slots[idx] ?? null}
                             canAttack={false}
                             canActMain={false}
@@ -303,11 +354,21 @@ export function FieldZone({
             </div>
 
             {/* แถบกลาง */}
-            <div className="flex items-center justify-between rounded-lg border border-slate-800/90 bg-slate-900/80 px-3 py-1 text-xs">
-                <span className="font-semibold text-cyan-300">
-                    Turn {state.turnNumber} · {state.phase}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/90 bg-slate-900/80 px-3 py-1 text-xs">
+                <div className="flex items-center gap-2">
+                    <span className="font-semibold text-cyan-300">
+                        Turn {state.turnNumber} · {state.phase}
+                    </span>
+                    <span className="text-[10px] text-slate-400">นับแต้มต้นเทิร์นถัดไป</span>
+                    {myUsedBonusStand && (
+                        <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-200">
+                            Bonus Stand ใช้แล้ว
+                        </span>
+                    )}
+                </div>
+                <span className="min-w-0 flex-1 truncate text-center text-slate-300">
+                    {state.logs[state.logs.length - 1] ?? ''}
                 </span>
-                <span className="truncate text-slate-300">{state.logs[state.logs.length - 1] ?? ''}</span>
                 <span className="font-semibold text-amber-300">
                     {viewerId}: {me.score}/{me.targetScore}
                 </span>
@@ -322,6 +383,7 @@ export function FieldZone({
                             unit={unit}
                             slotIndex={idx}
                             isMine={true}
+                            isShifted={myShiftedSlots.has(idx)}
                             oppUnit={opp.slots[idx] ?? null}
                             canAttack={canAttack}
                             canActMain={canActMain}
@@ -336,9 +398,16 @@ export function FieldZone({
                     ))}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-                    <span>
-                        {viewerId} (เรา) · <strong className="text-amber-300">{me.score}/{me.targetScore} แต้ม</strong> · มือ {me.hand.length}/{me.maxHandSize}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span>
+                            {viewerId} (เรา) · <strong className="text-amber-300">{me.score}/{me.targetScore} แต้ม</strong> · มือ {me.hand.length}/{me.maxHandSize}
+                        </span>
+                        {myPenalty > 0 && (
+                            <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                                SKL_04 -{myPenalty}
+                            </span>
+                        )}
+                    </div>
                     <div className="flex items-center gap-2">
                         <span>กองหลัก {me.mainDeck.length} / CMD {me.commandDeck.length}</span>
                         <button

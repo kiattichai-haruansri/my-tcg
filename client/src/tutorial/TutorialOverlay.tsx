@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { TutorialStep } from './script';
 
 interface TutorialOverlayProps {
@@ -30,6 +30,10 @@ export function TutorialOverlay({
 }: TutorialOverlayProps) {
   const [minimized, setMinimized] = useState(false);
 
+  useEffect(() => {
+    if (!open) setMinimized(false);
+  }, [open]);
+
   if (!open) return null;
 
   if (minimized) {
@@ -47,9 +51,17 @@ export function TutorialOverlay({
   return (
     <div className="fixed right-4 bottom-4 z-50 w-full max-w-sm rounded-xl border-2 border-cyan-400/80 bg-slate-900/95 p-4 shadow-2xl backdrop-blur">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold tracking-wide text-cyan-300">
-          Tutorial · ขั้นที่ {Math.min(stepIndex + 1, totalSteps)}/{totalSteps}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-semibold tracking-wide text-cyan-300">
+            Tutorial · ขั้นที่ {Math.min(stepIndex + 1, totalSteps)}/{totalSteps}
+          </span>
+          {step && !isCompleted && (
+            <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+              Turn {step.turnHint}
+              {step.freePlay ? ' · อิสระ' : ''}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -71,8 +83,9 @@ export function TutorialOverlay({
       {isCompleted || !step ? (
         <div className="mt-2 space-y-2">
           <h3 className="text-sm font-bold text-emerald-300">จบบทเรียน Tutorial แล้ว</h3>
-          <p className="text-xs text-slate-200">
-            คุณลองครบทั้งการลง Character, เปลี่ยน Command, ใช้ Skill, โจมตี และดู P2 Auto แล้ว
+          <p className="text-xs leading-relaxed text-slate-200">
+            คุณลองครบทั้งการนับแต้มต้นเทิร์น, ลง Character, ใช้ SKL_13 / SKL_04, เปลี่ยน Command,
+            ตี Command หลุดเพื่อ Stand, และจังหวะ Trigger แล้ว
           </p>
         </div>
       ) : (
