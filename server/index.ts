@@ -302,27 +302,34 @@ function applyTutorialPreset(state: GameState) {
     const p1Pool = [...p1.hand, ...p1.mainDeck];
 
     const char1 = takeTutorialCard(p1Pool, ['CHAR_01'], 'Character');
-    const skill1 = takeTutorialCard(p1Pool, ['SKL_02'], 'Skill');
-    const fodder1 = takeTutorialCard(p1Pool, ['CHAR_03', 'SKL_01'], 'Character') ?? p1Pool.shift();
+    const skillShift = takeTutorialCard(p1Pool, ['SKL_13', 'SKL_02'], 'Skill');
+    const skillPenalty = takeTutorialCard(p1Pool, ['SKL_04', 'SKL_01'], 'Skill');
+    const char3 = takeTutorialCard(p1Pool, ['CHAR_03'], 'Character');
     const char2 = takeTutorialCard(p1Pool, ['CHAR_02'], 'Character');
-    const extraChar = takeTutorialCard(p1Pool, ['CHAR_04', 'CHAR_05'], 'Character') ?? p1Pool.shift();
 
-    const presetHand = [char1, skill1, fodder1, char2, extraChar].filter(Boolean) as CardInstance[];
+    const presetHand = [char1, skillShift, skillPenalty, char3, char2].filter(Boolean) as CardInstance[];
     if (presetHand.length > 0) {
         p1.hand = presetHand;
     }
 
-    moveCardToTop(p1Pool, 'SKL_05');
-    moveCardToTop(p1Pool, 'CHAR_08');
+    // mainDeck.pop() ดึงจากท้าย array -> push ไว้ท้ายสุดเพื่อให้เป็นใบถัดไปที่จั่วได้
+    const topMain = takeTutorialCard(p1Pool, ['CHAR_08', 'SKL_05']);
     p1.mainDeck = p1Pool;
+    if (topMain) p1.mainDeck.push(topMain);
+
+    // commandDeck.pop() ดึงจากท้าย array -> เรียงลำดับการเปิด Command ใหม่ให้คาดเดาได้
+    const trigCmd = takeTutorialCard(p1.commandDeck, ['CMD_TRIG_01'], 'Command');
+    const normalCmd = takeTutorialCard(p1.commandDeck, ['CMD_01', 'CMD_02'], 'Command');
+    if (trigCmd) p1.commandDeck.push(trigCmd);
+    if (normalCmd) p1.commandDeck.push(normalCmd);
 
     if (!Array.isArray(p2.slots) || p2.slots.length === 0) {
         p2.slots = [null, null, null];
     }
 
     const p2Pool = [...p2.hand, ...p2.mainDeck];
-    const dummyChar = takeTutorialCard(p2Pool, ['CHAR_04'], 'Character');
-    const dummyCmd = takeTutorialCard(p2.commandDeck, ['CMD_01'], 'Command') ?? p2.commandDeck.shift() ?? null;
+    const dummyChar = takeTutorialCard(p2Pool, ['CHAR_02', 'CHAR_04'], 'Character');
+    const dummyCmd = takeTutorialCard(p2.commandDeck, ['CMD_02', 'CMD_01'], 'Command') ?? p2.commandDeck.pop() ?? null;
 
     if (dummyChar) {
         p2.slots[0] = {
@@ -330,11 +337,13 @@ function applyTutorialPreset(state: GameState) {
             character: dummyChar,
             attachedCommand: dummyCmd,
             isRest: false,
-            summonedTurn: 1,
+            usedCmdThisTurn: false,
+            overwrittenThisTurn: false,
+            summonedTurn: 0,
         };
     }
 
-    const p2NextChar = takeTutorialCard(p2Pool, ['CHAR_02'], 'Character');
+    const p2NextChar = takeTutorialCard(p2Pool, ['CHAR_04', 'CHAR_01'], 'Character');
     if (p2NextChar) {
         p2.hand = [p2NextChar, ...p2.hand.filter((c) => c.card.type !== 'Character').slice(0, 2)];
     }
@@ -342,8 +351,11 @@ function applyTutorialPreset(state: GameState) {
 
     state.phase = 'MAIN';
     state.activePlayerId = 'P1';
+    state.turnNumber = 1;
+    p1.turnCount = 1;
+    p2.turnCount = 1;
     state.setupPhase = 'DONE';
-    state.logs.push('Tutorial: จัดมือ P1 (5 ใบสำหรับลง/เปลี่ยน Cmd/Skill/ลงทับ) และเป้า P2 แล้ว');
+    state.logs.push('Tutorial: โหลด preset มือ fix (CHAR_01/SKL_13/SKL_04/CHAR_03/CHAR_02) และเป้า P2 แล้ว');
 }
 
 function clearTutorialTimer(room: Room) {
